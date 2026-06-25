@@ -1,6 +1,10 @@
 """設計誠信 Design Trust — FastAPI 進入點。"""
+import logging
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+logging.basicConfig(level=logging.INFO)
 
 from app.config import settings
 from app.routers import (

@@ -26,6 +26,7 @@ export interface Case {
   panel_2_render: string;
   panel_3_photo: string;
   verified: boolean;
+  published?: boolean;
 }
 
 export interface Milestone {

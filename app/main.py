@@ -1,0 +1,33 @@
+"""設計誠信 Design Trust — FastAPI 進入點。"""
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import settings
+from app.routers import clients, costs, line_webhook, materials, milestones, projects, track
+
+app = FastAPI(
+    title="設計誠信 Design Trust API",
+    description="室內設計案場管理後端：案場 / 里程碑 / 成本 / 建材 / Line 整合。",
+    version="0.1.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(clients.router)
+app.include_router(projects.router)
+app.include_router(milestones.router)
+app.include_router(costs.router)
+app.include_router(materials.router)
+app.include_router(track.router)
+app.include_router(line_webhook.router)
+
+
+@app.get("/health", tags=["meta"])
+async def health():
+    return {"status": "ok", "env": settings.app_env}

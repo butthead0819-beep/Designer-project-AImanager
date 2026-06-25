@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.client import Client
 from app.models.material import Material
 from app.models.project import Milestone, Project
-from app.services import claude_client
+from app.services import llm_client
 
 
 async def get_client_by_line_id(db: AsyncSession, line_user_id: str) -> Client | None:
@@ -82,13 +82,13 @@ async def handle_line_message(line_user_id: str, text: str, db: AsyncSession) ->
     projects = await get_projects_by_client(db, client.id)
     projects_json = jsonable_encoder(projects)
 
-    # 2. Claude 意圖解析
-    intent = await claude_client.claude_parse_intent(text, projects_json)
+    # 2. LLM 意圖解析
+    intent = await llm_client.parse_intent(text, projects_json)
 
     # 3. 依意圖查 DB
     data = await query_by_intent(db, intent, client.id)
     if data.get("_not_implemented"):
         return "這個功能我們正在開發中，稍後會開放，謝謝您的耐心！"
 
-    # 4. Claude 生成繁體中文回覆
-    return await claude_client.claude_generate_reply(intent, data)
+    # 4. LLM 生成繁體中文回覆
+    return await llm_client.generate_reply(intent, data)

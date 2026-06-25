@@ -1,24 +1,22 @@
-"""Anthropic Claude API 封裝：意圖解析 + 回覆生成。
+"""Google Gemini API 封裝：意圖解析 + 回覆生成。
 
-意圖解析使用 claude-sonnet-4-6，system prompt 見規格書 4.3 節。
-回應只能是 JSON，不接受任何前綴說明文字。
+用 Google AI Studio 的 API key（generativelanguage），不需 GCP 專案 / Vertex 配額。
+意圖解析回傳 JSON；回覆生成為繁體中文、台灣口語語氣。
 """
 import json
 
-from anthropic import AsyncAnthropicVertex
+from google import genai
+from google.genai import types
 
 from app.config import settings
 
-_client: AsyncAnthropicVertex | None = None
+_client: genai.Client | None = None
 
 
-def _get_client() -> AsyncAnthropicVertex:
+def _get_client() -> genai.Client:
     global _client
     if _client is None:
-        # 認證走 GCP ADC；project_id / region 由 .env 提供
-        _client = AsyncAnthropicVertex(
-            project_id=settings.gcp_project_id, region=settings.vertex_region
-        )
+        _client = genai.Client(api_key=settings.gemini_api_key)
     return _client
 
 
@@ -43,20 +41,22 @@ _INTENT_SYSTEM = """你是一個室內設計公司的案場管理助手。
 }}"""
 
 
-async def claude_parse_intent(text: str, projects_json: list | dict) -> dict:
+async def parse_intent(text: str, projects_json: list | dict) -> dict:
     """解析業主訊息意圖，回傳 {intent, project_id, params}。"""
     system = _INTENT_SYSTEM.format(projects_json=json.dumps(projects_json, ensure_ascii=False))
-    resp = await _get_client().messages.create(
-        model=settings.claude_intent_model,
-        max_tokens=512,
-        system=system,
-        messages=[{"role": "user", "content": text}],
+    resp = await _get_client().aio.models.generate_content(
+        model=settings.gemini_model,
+        contents=text,
+        config=types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            temperature=0,
+        ),
     )
-    raw = resp.content[0].text.strip()
+    raw = (resp.text or "").strip()
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        # 退路：無法解析時當作一般聊天
         return {"intent": "general_chat", "project_id": None, "params": {}}
 
     if data.get("intent") not in VALID_INTENTS:
@@ -69,18 +69,17 @@ async def claude_parse_intent(text: str, projects_json: list | dict) -> dict:
     return data
 
 
-async def claude_generate_reply(intent: dict, data: dict) -> str:
+async def generate_reply(intent: dict, data: dict) -> str:
     """根據意圖與查得資料，生成繁體中文、台灣口語語氣的回覆。"""
     system = (
         "你是室內設計公司的案場管理助手。"
         "請用繁體中文、台灣口語、親切專業的語氣回覆業主。"
         "只根據提供的資料回答，不要捏造數字或日期。回覆精簡，重點清楚。"
     )
-    user = json.dumps({"intent": intent, "data": data}, ensure_ascii=False, default=str)
-    resp = await _get_client().messages.create(
-        model=settings.claude_reply_model,
-        max_tokens=800,
-        system=system,
-        messages=[{"role": "user", "content": f"意圖與資料如下，請生成給業主的回覆：\n{user}"}],
+    payload = json.dumps({"intent": intent, "data": data}, ensure_ascii=False, default=str)
+    resp = await _get_client().aio.models.generate_content(
+        model=settings.gemini_model,
+        contents=f"意圖與資料如下，請生成給業主的回覆：\n{payload}",
+        config=types.GenerateContentConfig(system_instruction=system),
     )
-    return resp.content[0].text.strip()
+    return (resp.text or "").strip()

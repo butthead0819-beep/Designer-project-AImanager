@@ -16,8 +16,11 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://design_trust:design_trust_dev@localhost:5432/design_trust"
     redis_url: str = "redis://localhost:6379/0"
 
-    # --- Anthropic Claude ---
-    anthropic_api_key: str = ""
+    # --- Claude via Google Vertex AI ---
+    # 認證走 GCP Application Default Credentials（gcloud auth application-default login），
+    # 不需要 Anthropic API key。模型用裸 ID，與第一方相同。
+    gcp_project_id: str = ""
+    vertex_region: str = "global"  # global（建議）/ us / europe-west1 …
     claude_intent_model: str = "claude-sonnet-4-6"
     claude_reply_model: str = "claude-sonnet-4-6"
 

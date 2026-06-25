@@ -5,17 +5,20 @@
 """
 import json
 
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropicVertex
 
 from app.config import settings
 
-_client: AsyncAnthropic | None = None
+_client: AsyncAnthropicVertex | None = None
 
 
-def _get_client() -> AsyncAnthropic:
+def _get_client() -> AsyncAnthropicVertex:
     global _client
     if _client is None:
-        _client = AsyncAnthropic(api_key=settings.anthropic_api_key)
+        # 認證走 GCP ADC；project_id / region 由 .env 提供
+        _client = AsyncAnthropicVertex(
+            project_id=settings.gcp_project_id, region=settings.vertex_region
+        )
     return _client
 
 

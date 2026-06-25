@@ -1,0 +1,99 @@
+import { API_URL, type TrackData } from "@/lib/api";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import { notFound } from "next/navigation";
+
+// 業主追蹤頁：token 即授權，不需登入（規格書 2.3 / 7.2）。
+async function getTrack(token: string): Promise<TrackData | null> {
+  const res = await fetch(`${API_URL}/track/${token}`, { cache: "no-store" });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`track ${token} failed: ${res.status}`);
+  return res.json();
+}
+
+export default async function TrackPage({ params }: { params: { token: string } }) {
+  const data = await getTrack(params.token);
+  if (!data) notFound();
+
+  return (
+    <main className="container max-w-3xl py-10 space-y-8">
+      <header>
+        <h1 className="text-2xl font-bold">{data.project.name}</h1>
+        <Badge variant="secondary" className="mt-2">
+          狀態：{data.project.status}
+        </Badge>
+      </header>
+
+      {/* 里程碑時間軸 */}
+      <Card>
+        <CardHeader>
+          <CardTitle>施工進度</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ol className="space-y-3">
+            {data.milestones.map((m) => {
+              const done = !!m.actual_date;
+              return (
+                <li key={m.id} className="flex items-start gap-3">
+                  <span
+                    className={
+                      "mt-1 h-3 w-3 flex-none rounded-full " +
+                      (done ? "bg-accent" : "border-2 border-muted-foreground/40")
+                    }
+                  />
+                  <div>
+                    <p className="font-medium">{m.name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {done ? `完成於 ${m.actual_date}` : m.planned_date ? `預計 ${m.planned_date}` : "待排程"}
+                    </p>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </CardContent>
+      </Card>
+
+      {/* 建材清冊 */}
+      <Card>
+        <CardHeader>
+          <CardTitle>建材清冊</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {data.materials.length === 0 ? (
+            <p className="text-sm text-muted-foreground">尚未登錄建材。</p>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>類別</TableHead>
+                  <TableHead>品牌</TableHead>
+                  <TableHead>型號</TableHead>
+                  <TableHead>色號</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.materials.map((mat) => (
+                  <TableRow key={mat.id}>
+                    <TableCell>{mat.category}</TableCell>
+                    <TableCell>{mat.brand ?? "—"}</TableCell>
+                    <TableCell>{mat.model ?? "—"}</TableCell>
+                    <TableCell>{mat.color_code ?? "—"}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </CardContent>
+      </Card>
+    </main>
+  );
+}

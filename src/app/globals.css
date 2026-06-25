@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* 骨色調色系 bone tones — 暖灰白底、深炭字、低彩度強調色 */
+@layer base {
+  :root {
+    --background: 40 30% 97%;        /* 骨白 */
+    --foreground: 25 10% 18%;        /* 深炭 */
+    --card: 40 33% 99%;
+    --card-foreground: 25 10% 18%;
+    --primary: 25 25% 28%;           /* 暖棕 */
+    --primary-foreground: 40 30% 97%;
+    --secondary: 38 20% 90%;
+    --secondary-foreground: 25 15% 25%;
+    --muted: 38 18% 92%;
+    --muted-foreground: 30 8% 45%;
+    --accent: 18 35% 55%;            /* 陶土強調 */
+    --accent-foreground: 40 30% 97%;
+    --border: 35 15% 85%;
+    --input: 35 15% 85%;
+    --ring: 25 25% 28%;
+    --radius: 0.625rem;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+  }
+}

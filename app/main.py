@@ -3,7 +3,16 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
-from app.routers import clients, costs, line_webhook, materials, milestones, projects, track
+from app.routers import (
+    cases,
+    clients,
+    costs,
+    line_webhook,
+    materials,
+    milestones,
+    projects,
+    track,
+)
 
 app = FastAPI(
     title="設計誠信 Design Trust API",
@@ -19,6 +28,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(cases.router)
 app.include_router(clients.router)
 app.include_router(projects.router)
 app.include_router(milestones.router)

@@ -16,7 +16,12 @@ import sys
 from pathlib import Path
 
 PORT = int(os.environ.get("DESIGN_TRUST_PORT", "8000"))
-URL_FILE = Path.home() / "Library" / "Logs" / "DesignTrust" / "tunnel_url.txt"
+URL_FILE = Path(
+    os.environ.get(
+        "DESIGN_TRUST_URL_FILE",
+        str(Path.home() / "Library" / "Logs" / "DesignTrust" / "tunnel_url.txt"),
+    )
+)
 URL_RE = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 
 

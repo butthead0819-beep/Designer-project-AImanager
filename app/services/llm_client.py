@@ -21,24 +21,33 @@ def _get_client() -> genai.Client:
 
 
 VALID_INTENTS = {
-    "progress_query",
-    "material_query",
-    "cost_query",
-    "photo_request",
-    "schedule_query",
-    "warranty_request",
-    "general_chat",
+    "progress_query",   # 工程進度、各階段已完成/待處理
+    "material_query",   # 建材品牌型號色號、報價、工廠交期、安裝狀態
+    "cost_query",       # 預算、追加款、付款
+    "schedule_query",   # 工班進場排程、工班進度
+    "design_query",     # 設計問題 / RFI（統包↔設計師疑義）
+    "photo_request",    # 現場照片
+    "warranty_request", # 保固申請狀態 / 報修
+    "general_chat",     # 寒暄、其他
 }
 
-_INTENT_SYSTEM = """你是一個室內設計公司的案場管理助手。
-業主的案場資訊如下：
+_INTENT_SYSTEM = """你是一個室內設計公司的案場管理助手，服務對象可能是業主、設計師或統包。
+案場資訊如下：
 <projects>{projects_json}</projects>
-根據業主的訊息，判斷意圖並回傳 JSON（只回傳 JSON，不要其他文字）：
+根據訊息判斷意圖並回傳 JSON（只回傳 JSON，不要其他文字）：
 {{
-  "intent": "progress_query | material_query | cost_query | photo_request | schedule_query | warranty_request | general_chat",
-  "project_id": "UUID 或 null（若業主只有一個案場則自動填入）",
+  "intent": "progress_query | material_query | cost_query | schedule_query | design_query | photo_request | warranty_request | general_chat",
+  "project_id": "UUID 或 null（若只有一個案場則自動填入）",
   "params": {{}}
-}}"""
+}}
+意圖判斷參考：
+- 工程到哪了/還有幾天/哪些做完了/待處理 → progress_query
+- 用什麼牌子/型號/色號/報價/多少錢一坪/工廠交期/裝好了沒 → material_query
+- 總共花多少/有沒有追加款/付款 → cost_query
+- 哪天進場/工班排程/誰在施工/工班做到哪 → schedule_query
+- 設計問題/這裡要怎麼做/圖面疑義/RFI → design_query
+- 照片/現場照 → photo_request
+- 哪裡壞了/翹起來/保固/報修進度 → warranty_request"""
 
 
 async def parse_intent(text: str, projects_json: list | dict) -> dict:

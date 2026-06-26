@@ -10,8 +10,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.client import Client
+from app.models.cost import ChangeOrder, CostItem, Payment
+from app.models.design_issue import DesignIssue
+from app.models.feedback import WarrantyRequest
 from app.models.material import Material
-from app.models.project import Milestone, Project
+from app.models.project import CrewAssignment, Milestone, Project
 from app.services import llm_client
 
 
@@ -25,49 +28,135 @@ async def get_projects_by_client(db: AsyncSession, client_id: uuid.UUID) -> list
     return list(result.scalars().all())
 
 
+async def _resolve_project_id(db: AsyncSession, intent: dict, client_id: uuid.UUID):
+    """意圖沒帶 project_id 時，退而取該業主的第一個案場。"""
+    pid = intent.get("project_id")
+    if pid:
+        return pid
+    result = await db.execute(
+        select(Project.id).where(Project.client_id == client_id).order_by(Project.created_at)
+    )
+    return result.scalars().first()
+
+
 async def query_by_intent(db: AsyncSession, intent: dict, client_id: uuid.UUID) -> dict:
     """依意圖查 DB，回傳結構化資料給回覆生成。"""
     intent_type = intent["intent"]
-    project_id = intent.get("project_id")
+    if intent_type == "general_chat":
+        return {}
 
-    if intent_type == "progress_query" and project_id:
-        result = await db.execute(
-            select(Milestone)
-            .where(Milestone.project_id == project_id)
-            .order_by(Milestone.sort_order)
+    project_id = await _resolve_project_id(db, intent, client_id)
+    if not project_id:
+        return {"note": "找不到對應的案場"}
+
+    async def _all(stmt):
+        return (await db.execute(stmt)).scalars().all()
+
+    if intent_type == "progress_query":
+        ms = await _all(
+            select(Milestone).where(Milestone.project_id == project_id).order_by(Milestone.sort_order)
         )
-        milestones = result.scalars().all()
         return {
-            "milestones": [
-                {
-                    "name": m.name,
-                    "planned_date": m.planned_date,
-                    "actual_date": m.actual_date,
-                    "done": m.actual_date is not None,
-                }
-                for m in milestones
-            ]
+            "done": [
+                {"name": m.name, "actual_date": m.actual_date, "notes": m.notes}
+                for m in ms if m.actual_date
+            ],
+            "pending": [
+                {"name": m.name, "planned_date": m.planned_date, "notes": m.notes}
+                for m in ms if not m.actual_date
+            ],
         }
 
-    if intent_type == "material_query" and project_id:
-        result = await db.execute(select(Material).where(Material.project_id == project_id))
-        materials = result.scalars().all()
+    if intent_type == "material_query":
+        mats = await _all(select(Material).where(Material.project_id == project_id))
         return {
             "materials": [
                 {
-                    "category": m.category,
-                    "brand": m.brand,
-                    "model": m.model,
-                    "color_code": m.color_code,
+                    "category": m.category, "brand": m.brand, "model": m.model,
+                    "color_code": m.color_code, "supplier": m.supplier,
+                    "unit_price": m.unit_price, "qty": m.qty,
+                    "expected_delivery": m.expected_delivery, "install_status": m.install_status,
                 }
-                for m in materials
+                for m in mats
             ]
         }
 
-    # 其餘意圖 Phase 2 補齊（cost_query / photo_request / schedule_query / warranty_request）
-    if intent_type == "general_chat":
-        return {}
-    return {"_not_implemented": intent_type}
+    if intent_type == "cost_query":
+        project = await db.get(Project, project_id)
+        items = await _all(select(CostItem).where(CostItem.project_id == project_id))
+        orders = await _all(select(ChangeOrder).where(ChangeOrder.project_id == project_id))
+        pays = await _all(select(Payment).where(Payment.project_id == project_id))
+        return {
+            "budget_total": project.budget_total if project else None,
+            "budget_committed": project.budget_committed if project else None,
+            "cost_items": [
+                {"name": c.name, "estimated": c.estimated_amount, "actual": c.actual_amount}
+                for c in items
+            ],
+            "change_orders": [
+                {"title": o.title, "amount": o.amount, "status": o.status.value, "reason": o.reason}
+                for o in orders
+            ],
+            "payments": [{"phase": p.phase, "amount": p.amount, "paid_date": p.paid_date} for p in pays],
+        }
+
+    if intent_type == "schedule_query":
+        crews = await _all(select(CrewAssignment).where(CrewAssignment.project_id == project_id))
+        ms = await _all(
+            select(Milestone)
+            .where(Milestone.project_id == project_id, Milestone.actual_date.is_(None))
+            .order_by(Milestone.sort_order)
+        )
+        return {
+            "crews": [
+                {
+                    "crew_name": c.crew_name, "category": c.category, "status": c.status,
+                    "date_start": c.date_start, "date_end": c.date_end, "notes": c.notes,
+                }
+                for c in crews
+            ],
+            "upcoming_milestones": [
+                {"name": m.name, "planned_date": m.planned_date} for m in ms[:3]
+            ],
+        }
+
+    if intent_type == "design_query":
+        issues = await _all(select(DesignIssue).where(DesignIssue.project_id == project_id))
+        return {
+            "design_issues": [
+                {
+                    "title": i.title, "detail": i.detail, "raised_by": i.raised_by,
+                    "category": i.category, "answer": i.answer, "status": i.status.value,
+                }
+                for i in issues
+            ]
+        }
+
+    if intent_type == "warranty_request":
+        ws = await _all(select(WarrantyRequest).where(WarrantyRequest.project_id == project_id))
+        return {
+            "warranties": [
+                {
+                    "description": w.description, "status": w.status.value,
+                    "assigned_worker": w.assigned_worker, "due_at": w.due_at,
+                    "resolution": w.resolution,
+                }
+                for w in ws
+            ]
+        }
+
+    if intent_type == "photo_request":
+        ms = await _all(
+            select(Milestone)
+            .where(Milestone.project_id == project_id, Milestone.photos != [])
+            .order_by(Milestone.sort_order.desc())
+        )
+        latest = next((m for m in ms if m.photos), None)
+        if latest:
+            return {"stage": latest.name, "photos": latest.photos[:3]}
+        return {"note": "目前尚無現場照片"}
+
+    return {"note": "暫不支援此查詢"}
 
 
 async def handle_line_message(line_user_id: str, text: str, db: AsyncSession) -> str:

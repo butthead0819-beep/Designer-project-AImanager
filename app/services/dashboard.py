@@ -49,31 +49,36 @@ async def find_conflicts(db: AsyncSession) -> list[dict]:
     return conflicts
 
 
-async def _conflict_assignment_ids(db: AsyncSession) -> set:
-    """回所有「撞期」的 CrewAssignment id(同工班、日期重疊)。"""
+async def conflict_map(db: AsyncSession) -> dict:
+    """回 {assignment_id: [{with_project, overlap_start, overlap_end}, ...]}(同工班日期重疊)。"""
     rows = (
-        await db.execute(select(CrewAssignment).where(CrewAssignment.crew_id.isnot(None)))
-    ).scalars().all()
+        await db.execute(
+            select(CrewAssignment, Project.name)
+            .join(Project, CrewAssignment.project_id == Project.id)
+            .where(CrewAssignment.crew_id.isnot(None))
+        )
+    ).all()
     by_crew: dict = defaultdict(list)
-    for a in rows:
-        by_crew[a.crew_id].append(a)
-    ids: set = set()
+    for a, pname in rows:
+        by_crew[a.crew_id].append((a, pname))
+    m: dict = defaultdict(list)
     for items in by_crew.values():
         for i in range(len(items)):
             for j in range(i + 1, len(items)):
-                a, b = items[i], items[j]
+                (a, pa), (b, pb) = items[i], items[j]
                 if not (a.date_start and a.date_end and b.date_start and b.date_end):
                     continue
                 if a.date_start <= b.date_end and b.date_start <= a.date_end:
-                    ids.add(a.id)
-                    ids.add(b.id)
-    return ids
+                    os_, oe = max(a.date_start, b.date_start), min(a.date_end, b.date_end)
+                    m[a.id].append({"with_project": pb, "overlap_start": os_, "overlap_end": oe})
+                    m[b.id].append({"with_project": pa, "overlap_start": os_, "overlap_end": oe})
+    return m
 
 
 async def build_gantt(db: AsyncSession) -> dict:
     """跨案甘特圖資料:每案工班排程長條 + 里程碑標記。"""
     today = date.today()
-    conflict_ids = await _conflict_assignment_ids(db)
+    cmap = await conflict_map(db)
     projects = (
         await db.execute(
             select(Project).where(Project.status != ProjectStatus.completed).order_by(Project.created_at)
@@ -106,10 +111,11 @@ async def build_gantt(db: AsyncSession) -> dict:
             if not (a.date_start and a.date_end):
                 continue
             dates.extend([a.date_start, a.date_end])
+            cw = cmap.get(a.id, [])
             bars.append({
                 "crew_name": a.crew_name, "category": a.category,
                 "date_start": a.date_start, "date_end": a.date_end,
-                "status": a.status, "conflict": a.id in conflict_ids,
+                "status": a.status, "conflict": bool(cw), "conflict_with": cw,
             })
         ms = (
             await db.execute(

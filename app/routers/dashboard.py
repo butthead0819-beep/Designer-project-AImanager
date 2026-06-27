@@ -10,6 +10,7 @@ from app.database import get_db
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
 from app.services import dashboard as dash
+from app.services import line_push
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -17,6 +18,32 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 @router.get("/dashboard")
 async def get_dashboard(db: AsyncSession = Depends(get_db)):
     return await dash.build_dashboard(db)
+
+
+@router.post("/notify-conflicts")
+async def notify_conflicts(db: AsyncSession = Depends(get_db)):
+    """把目前的工班撞期清單推播給已綁 Line 的統包(設計師備援)。"""
+    conflicts = await dash.find_conflicts(db)
+    if not conflicts:
+        return {"conflicts": 0, "notified": 0}
+    lines = ["⚠ 工班撞期提醒,請調整排程:"]
+    for c in conflicts:
+        ps = " / ".join(a["project_name"] for a in c["assignments"])
+        lines.append(f"• {c['crew_name']} {c['overlap_start']}~{c['overlap_end']}：{ps}")
+    msg = "\n".join(lines)
+
+    staff = (
+        await db.execute(
+            select(StaffMember).where(
+                StaffMember.active.is_(True), StaffMember.line_user_id.isnot(None)
+            )
+        )
+    ).scalars().all()
+    # 優先統包,沒有統包綁定時退而通知所有已綁 Line 的內部成員
+    targets = [s for s in staff if s.role == StaffRole.contractor] or staff
+    for s in targets:
+        await line_push.push_text(s.line_user_id, msg)
+    return {"conflicts": len(conflicts), "notified": len(targets)}
 
 
 @router.get("/gantt")

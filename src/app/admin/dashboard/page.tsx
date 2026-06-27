@@ -1,9 +1,11 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
-import { apiGet } from "@/lib/api";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { apiGet, apiPost } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 interface Crew {
   crew_name: string;
@@ -53,6 +55,16 @@ export default function DashboardPage() {
     queryKey: ["dashboard"],
     queryFn: () => apiGet<Dashboard>("/api/dashboard"),
     refetchInterval: 30000,
+  });
+  const [notifyMsg, setNotifyMsg] = useState("");
+  const notify = useMutation({
+    mutationFn: () => apiPost<{ conflicts: number; notified: number }>("/api/notify-conflicts", {}),
+    onSuccess: (r) =>
+      setNotifyMsg(
+        r.notified > 0
+          ? `已通知 ${r.notified} 位統包。`
+          : "目前沒有已綁定 Line 的統包可通知(請先綁定統包)。"
+      ),
   });
 
   if (isLoading || !data) {
@@ -129,7 +141,17 @@ export default function DashboardPage() {
 
       {/* 工班撞期 */}
       <Card>
-        <CardHeader><CardTitle className="text-base">工班撞期警示</CardTitle></CardHeader>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base">工班撞期警示</CardTitle>
+            {data.conflicts.length > 0 && (
+              <Button size="sm" onClick={() => notify.mutate()} disabled={notify.isPending}>
+                通知統包調整
+              </Button>
+            )}
+          </div>
+          {notifyMsg && <p className="text-xs text-muted-foreground">{notifyMsg}</p>}
+        </CardHeader>
         <CardContent>
           {data.conflicts.length === 0 ? (
             <p className="text-sm text-muted-foreground">目前無工班撞期 ✅</p>
@@ -144,6 +166,7 @@ export default function DashboardPage() {
                       <div key={j}>• {a.project_name}（{a.category} {a.date_start}~{a.date_end}）</div>
                     ))}
                   </div>
+                  <div className="mt-1 text-xs text-accent">建議:改派其他工班,或調整其中一案的日期錯開。</div>
                 </li>
               ))}
             </ul>

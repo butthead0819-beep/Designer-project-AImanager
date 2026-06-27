@@ -3,6 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 
+interface ConflictWith {
+  with_project: string;
+  overlap_start: string;
+  overlap_end: string;
+}
 interface Bar {
   crew_name: string;
   category: string | null;
@@ -10,7 +15,10 @@ interface Bar {
   date_end: string;
   status: string;
   conflict: boolean;
+  conflict_with?: ConflictWith[];
 }
+
+const md = (s: string) => s.slice(5).replace("-", "/");
 interface GProject {
   id: string;
   name: string;
@@ -120,23 +128,28 @@ export default function GanttMatrixPage() {
               {projects.map((p, pi) => {
                 const b = cellBar(p, trade);
                 return (
-                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 100 }}>
+                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 112 }}>
                     {b && (
                       <div
                         className={"w-full overflow-hidden rounded px-1.5 py-1 text-[11px] leading-tight " +
                           (b.conflict ? "ring-2 ring-accent" : "")}
                         style={{
-                          height: 40 + (days(b.date_start, b.date_end) / maxDays) * 44,
+                          height: Math.max(b.conflict ? 84 : 40, 40 + (days(b.date_start, b.date_end) / maxDays) * 44),
                           background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.status)})`,
                           color: lightOf(ti) > 55 ? "#2b2620" : "#fff",
                         }}
                         title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}${b.conflict ? " · 撞期!" : ""}`}
                       >
                         <div className="truncate font-medium">{b.conflict ? "⚠ " : ""}{b.crew_name}</div>
-                        <div className="text-[10px] opacity-85">{b.date_start.slice(5).replace("-", "/")}~{b.date_end.slice(5).replace("-", "/")}</div>
+                        <div className="text-[10px] opacity-85">{md(b.date_start)}~{md(b.date_end)}</div>
                         {p.start_date && (
                           <div className="text-[10px] opacity-75">
                             距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天
+                          </div>
+                        )}
+                        {b.conflict && b.conflict_with?.[0] && (
+                          <div className="mt-0.5 truncate rounded bg-accent px-1 text-[10px] font-medium text-accent-foreground">
+                            與 {b.conflict_with[0].with_project}{b.conflict_with.length > 1 ? ` 等${b.conflict_with.length}案` : ""} 撞期 {md(b.conflict_with[0].overlap_start)}~{md(b.conflict_with[0].overlap_end)}
                           </div>
                         )}
                       </div>

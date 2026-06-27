@@ -81,15 +81,36 @@ export default function GanttMatrixPage() {
   const lightOf = (ti: number) => 40 + (trades.length > 1 ? (ti * 28) / (trades.length - 1) : 0);
 
   // 取某案某工種的代表 bar(取耗時最長者)
+  // 主排程:該工種耗時最長者(日期連貫,空檔才正確)
   function cellBar(p: GProject, trade: string): Bar | null {
     const matches = p.bars.filter((b) => (b.category || "其他") === trade);
     if (!matches.length) return null;
-    // 撞期優先,其次耗時最長
-    return [...matches].sort(
-      (a, b) =>
-        Number(b.conflict) - Number(a.conflict) ||
-        days(b.date_start, b.date_end) - days(a.date_start, a.date_end)
-    )[0];
+    return [...matches].sort((a, b) => days(b.date_start, b.date_end) - days(a.date_start, a.date_end))[0];
+  }
+  // 該工種是否有撞期工班(可能不是主排程那個)
+  function cellConflict(p: GProject, trade: string): ConflictWith[] | null {
+    const c = p.bars.find((b) => (b.category || "其他") === trade && b.conflict && b.conflict_with?.length);
+    return c?.conflict_with ?? null;
+  }
+
+  // 每案相鄰工種間的空檔(idle 天數):key = 上方工種的列索引 → 標籤
+  const gapInfo: Record<string, Record<number, string>> = {};
+  for (const p of projects) {
+    const present = trades
+      .map((t, ti) => ({ ti, bar: cellBar(p, t) }))
+      .filter((x) => x.bar) as { ti: number; bar: Bar }[];
+    const m: Record<number, string> = {};
+    for (let k = 0; k < present.length - 1; k++) {
+      const prev = present[k].bar;
+      const next = present[k + 1].bar;
+      const gap = Math.round((new Date(next.date_start).getTime() - new Date(prev.date_end).getTime()) / 86400000) - 1;
+      if (gap > 0) {
+        const gs = new Date(prev.date_end);
+        gs.setDate(gs.getDate() + 1);
+        m[present[k].ti] = `${gs.getMonth() + 1}/${gs.getDate()}+${gap}天`;
+      }
+    }
+    gapInfo[p.id] = m;
   }
 
   const cols = `120px repeat(${projects.length}, minmax(150px, 1fr))`;
@@ -127,29 +148,35 @@ export default function GanttMatrixPage() {
               </div>
               {projects.map((p, pi) => {
                 const b = cellBar(p, trade);
+                const cw = cellConflict(p, trade);
                 return (
-                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 112 }}>
+                  <div key={p.id} className="relative flex items-end border-b border-r p-1.5" style={{ minHeight: 112 }}>
+                    {b && gapInfo[p.id][ti] && (
+                      <div className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 translate-y-1/2 whitespace-nowrap rounded border border-sky-300 bg-sky-200/85 px-1.5 py-0.5 text-[10px] text-sky-900">
+                        空檔 {gapInfo[p.id][ti]}
+                      </div>
+                    )}
                     {b && (
                       <div
                         className={"w-full overflow-hidden rounded px-1.5 py-1 text-[11px] leading-tight " +
-                          (b.conflict ? "ring-2 ring-accent" : "")}
+                          (cw ? "ring-2 ring-accent" : "")}
                         style={{
-                          height: Math.max(b.conflict ? 84 : 40, 40 + (days(b.date_start, b.date_end) / maxDays) * 44),
+                          height: Math.max(cw ? 84 : 40, 40 + (days(b.date_start, b.date_end) / maxDays) * 44),
                           background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.status)})`,
                           color: lightOf(ti) > 55 ? "#2b2620" : "#fff",
                         }}
-                        title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}${b.conflict ? " · 撞期!" : ""}`}
+                        title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}`}
                       >
-                        <div className="truncate font-medium">{b.conflict ? "⚠ " : ""}{b.crew_name}</div>
+                        <div className="truncate font-medium">{cw ? "⚠ " : ""}{b.crew_name}</div>
                         <div className="text-[10px] opacity-85">{md(b.date_start)}~{md(b.date_end)}</div>
                         {p.start_date && (
                           <div className="text-[10px] opacity-75">
                             距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天
                           </div>
                         )}
-                        {b.conflict && b.conflict_with?.[0] && (
+                        {cw?.[0] && (
                           <div className="mt-0.5 truncate rounded bg-accent px-1 text-[10px] font-medium text-accent-foreground">
-                            與 {b.conflict_with[0].with_project}{b.conflict_with.length > 1 ? ` 等${b.conflict_with.length}案` : ""} 撞期 {md(b.conflict_with[0].overlap_start)}~{md(b.conflict_with[0].overlap_end)}
+                            與 {cw[0].with_project}{cw.length > 1 ? ` 等${cw.length}案` : ""} 撞期 {md(cw[0].overlap_start)}~{md(cw[0].overlap_end)}
                           </div>
                         )}
                       </div>

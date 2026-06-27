@@ -123,6 +123,7 @@ async def build_gantt(db: AsyncSession) -> dict:
                 markers.append({"name": m.name, "planned_date": m.planned_date, "done": m.actual_date is not None})
         out.append({
             "id": str(p.id), "name": p.name, "status": p.status.value,
+            "start_date": p.start_date, "expected_end": p.expected_end,
             "designer": designer, "contractor": contractor,
             "bars": bars, "milestones": markers,
         })

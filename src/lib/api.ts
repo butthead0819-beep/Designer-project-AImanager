@@ -49,4 +49,5 @@ export interface TrackData {
   project: { id: string; name: string; status: string };
   milestones: Milestone[];
   materials: Material[];
+  completion_pct: number;
 }

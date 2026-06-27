@@ -30,6 +30,15 @@ export default async function TrackPage({ params }: { params: { token: string } 
         <Badge variant="secondary" className="mt-2">
           狀態：{data.project.status}
         </Badge>
+        <div className="mt-4 rounded-lg border bg-card p-4">
+          <div className="flex items-baseline justify-between">
+            <span className="text-sm text-muted-foreground">目前完成度</span>
+            <span className="text-2xl font-bold text-primary">{data.completion_pct}%</span>
+          </div>
+          <div className="mt-2 h-2.5 w-full rounded-full bg-muted">
+            <div className="h-2.5 rounded-full bg-primary" style={{ width: `${data.completion_pct}%` }} />
+          </div>
+        </div>
       </header>
 
       {/* 里程碑時間軸 */}

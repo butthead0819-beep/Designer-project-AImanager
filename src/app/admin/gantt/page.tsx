@@ -16,6 +16,7 @@ interface Bar {
   status: string;
   conflict: boolean;
   conflict_with?: ConflictWith[];
+  pct: number; // 工種完成度 = 實際/預計
 }
 
 const md = (s: string) => s.slice(5).replace("-", "/");
@@ -45,12 +46,8 @@ function tradeRank(cat: string): number {
   const i = TRADE_ORDER.findIndex((t) => cat.includes(t));
   return i === -1 ? TRADE_ORDER.length : i;
 }
-// 完成度 → alpha(實色=完成)
-function alphaOf(status: string): number {
-  if (status === "done") return 1;
-  if (status === "in_progress") return 0.55;
-  return 0.25; // scheduled / 其他
-}
+// 完成度(%)→ alpha(實色=完成);最低 0.18 確保未開工仍可見
+const alphaOf = (pct: number) => Math.max(0.18, pct / 100);
 
 export default function GanttMatrixPage() {
   const { data, isLoading } = useQuery({
@@ -155,7 +152,7 @@ export default function GanttMatrixPage() {
                 const b = cellBar(p, trade);
                 const cw = cellConflict(p, trade);
                 return (
-                  <div key={p.id} className="relative flex items-end border-b border-r p-1.5" style={{ minHeight: 112 }}>
+                  <div key={p.id} className="relative flex items-end border-b border-r p-1.5" style={{ minHeight: 124 }}>
                     {b && gapInfo[p.id][ti] && (
                       <div
                         className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 translate-y-1/2 cursor-help whitespace-nowrap rounded border border-sky-300 bg-sky-200/85 px-1.5 py-0.5 text-[10px] text-sky-900"
@@ -169,8 +166,8 @@ export default function GanttMatrixPage() {
                         className={"w-full overflow-hidden rounded px-1.5 py-1 text-[11px] leading-tight " +
                           (cw ? "ring-2 ring-accent" : "")}
                         style={{
-                          height: Math.max(cw ? 84 : 40, 40 + (days(b.date_start, b.date_end) / maxDays) * 44),
-                          background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.status)})`,
+                          height: Math.max(cw ? 96 : 52, 52 + (days(b.date_start, b.date_end) / maxDays) * 44),
+                          background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.pct)})`,
                           color: lightOf(ti) > 55 ? "#2b2620" : "#fff",
                         }}
                         title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}`}
@@ -179,7 +176,7 @@ export default function GanttMatrixPage() {
                         <div className="text-[10px] opacity-85">{md(b.date_start)}~{md(b.date_end)}</div>
                         {p.start_date && (
                           <div className="text-[10px] opacity-75">
-                            距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天
+                            距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天 · 完成 {b.pct}%
                           </div>
                         )}
                         {cw?.[0] && (
@@ -197,7 +194,7 @@ export default function GanttMatrixPage() {
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
-        透明度依工班狀態:實色=完成、半透明=進行中、最淡=未開始(尚未存真實完成%)。每 30 秒刷新。
+        透明度=完成度(實際施工日數÷預計):實色=100%、越淡越未完成。淡藍區塊=工種間空檔。每 30 秒刷新。
       </p>
     </main>
   );

@@ -22,6 +22,9 @@ interface Project {
   designer: string | null;
   contractor: string | null;
   progress: { done: number; total: number; pct: number };
+  completion_pct: number;
+  schedule_status: "ahead" | "on_track" | "behind";
+  variance_pct: number;
   next_milestone: { name: string; planned_date: string | null } | null;
   overdue: { name: string; planned_date: string; days_overdue: number }[];
   this_week_crews: Crew[];
@@ -89,21 +92,28 @@ export default function DashboardPage() {
             <CardHeader>
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base">{p.name}</CardTitle>
-                <Badge variant="secondary">{p.status}</Badge>
+                {(() => {
+                  const m = {
+                    ahead: { t: `超前 ${p.variance_pct}%`, c: "bg-emerald-100 text-emerald-700" },
+                    on_track: { t: "符合進度", c: "bg-muted text-muted-foreground" },
+                    behind: { t: `落後 ${Math.abs(p.variance_pct)}%`, c: "bg-accent/15 text-accent" },
+                  }[p.schedule_status];
+                  return <span className={"rounded-full px-2 py-0.5 text-xs font-medium " + m.c}>{m.t}</span>;
+                })()}
               </div>
               <div className="text-xs text-muted-foreground">
                 設計師：{p.designer ?? "—"}　統包：{p.contractor ?? "—"}
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {/* 進度條 */}
+              {/* 完成度(依施工日數)*/}
               <div>
                 <div className="mb-1 flex justify-between text-xs text-muted-foreground">
-                  <span>進度 {p.progress.done}/{p.progress.total}</span>
-                  <span>{p.progress.pct}%</span>
+                  <span>完成度(業主視角)</span>
+                  <span>{p.completion_pct}%　·　里程碑 {p.progress.done}/{p.progress.total}</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-muted">
-                  <div className="h-2 rounded-full bg-primary" style={{ width: `${p.progress.pct}%` }} />
+                  <div className="h-2 rounded-full bg-primary" style={{ width: `${p.completion_pct}%` }} />
                 </div>
               </div>
 

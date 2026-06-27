@@ -6,7 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 
 logging.basicConfig(level=logging.INFO)
 
+from app.auth import require_user
 from app.config import settings
+from fastapi import Depends
 from app.routers import (
     cases,
     clients,
@@ -36,9 +38,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+_auth = [Depends(require_user)]
 app.include_router(cases.router)
-app.include_router(dashboard.router)
-app.include_router(crew_schedule.router)
+app.include_router(dashboard.router, dependencies=_auth)
+app.include_router(crew_schedule.router, dependencies=_auth)
 app.include_router(clients.router)
 app.include_router(projects.router)
 app.include_router(milestones.router)

@@ -93,13 +93,13 @@ export default function GanttMatrixPage() {
     return c?.conflict_with ?? null;
   }
 
-  // 每案相鄰工種間的空檔(idle 天數):key = 上方工種的列索引 → 標籤
-  const gapInfo: Record<string, Record<number, string>> = {};
+  // 每案相鄰工種間的空檔(idle 天數):key = 上方工種的列索引 → {標籤, 提示}
+  const gapInfo: Record<string, Record<number, { label: string; title: string }>> = {};
   for (const p of projects) {
     const present = trades
       .map((t, ti) => ({ ti, bar: cellBar(p, t) }))
       .filter((x) => x.bar) as { ti: number; bar: Bar }[];
-    const m: Record<number, string> = {};
+    const m: Record<number, { label: string; title: string }> = {};
     for (let k = 0; k < present.length - 1; k++) {
       const prev = present[k].bar;
       const next = present[k + 1].bar;
@@ -107,7 +107,12 @@ export default function GanttMatrixPage() {
       if (gap > 0) {
         const gs = new Date(prev.date_end);
         gs.setDate(gs.getDate() + 1);
-        m[present[k].ti] = `${gs.getMonth() + 1}/${gs.getDate()}+${gap}天`;
+        const upTrade = trades[present[k].ti];
+        const downTrade = trades[present[k + 1].ti];
+        m[present[k].ti] = {
+          label: `${gs.getMonth() + 1}/${gs.getDate()}+${gap}天`,
+          title: `${upTrade}（${prev.crew_name}）收尾 ${md(prev.date_end)} → ${downTrade}（${next.crew_name}）進場 ${md(next.date_start)}，中間空檔 ${gap} 天`,
+        };
       }
     }
     gapInfo[p.id] = m;
@@ -152,8 +157,11 @@ export default function GanttMatrixPage() {
                 return (
                   <div key={p.id} className="relative flex items-end border-b border-r p-1.5" style={{ minHeight: 112 }}>
                     {b && gapInfo[p.id][ti] && (
-                      <div className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 translate-y-1/2 whitespace-nowrap rounded border border-sky-300 bg-sky-200/85 px-1.5 py-0.5 text-[10px] text-sky-900">
-                        空檔 {gapInfo[p.id][ti]}
+                      <div
+                        className="absolute bottom-0 left-1/2 z-20 -translate-x-1/2 translate-y-1/2 cursor-help whitespace-nowrap rounded border border-sky-300 bg-sky-200/85 px-1.5 py-0.5 text-[10px] text-sky-900"
+                        title={gapInfo[p.id][ti].title}
+                      >
+                        空檔 {gapInfo[p.id][ti].label}
                       </div>
                     )}
                     {b && (

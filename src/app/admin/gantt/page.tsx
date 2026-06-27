@@ -15,6 +15,8 @@ interface GProject {
   id: string;
   name: string;
   status: string;
+  start_date: string | null;
+  expected_end: string | null;
   designer: string | null;
   contractor: string | null;
   bars: Bar[];
@@ -118,20 +120,25 @@ export default function GanttMatrixPage() {
               {projects.map((p, pi) => {
                 const b = cellBar(p, trade);
                 return (
-                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 80 }}>
+                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 100 }}>
                     {b && (
                       <div
                         className={"w-full overflow-hidden rounded px-1.5 py-1 text-[11px] leading-tight " +
                           (b.conflict ? "ring-2 ring-accent" : "")}
                         style={{
-                          height: 22 + (days(b.date_start, b.date_end) / maxDays) * 46,
+                          height: 40 + (days(b.date_start, b.date_end) / maxDays) * 44,
                           background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.status)})`,
                           color: lightOf(ti) > 55 ? "#2b2620" : "#fff",
                         }}
                         title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}${b.conflict ? " · 撞期!" : ""}`}
                       >
                         <div className="truncate font-medium">{b.conflict ? "⚠ " : ""}{b.crew_name}</div>
-                        <div className="opacity-80">{days(b.date_start, b.date_end)} 天</div>
+                        <div className="text-[10px] opacity-85">{b.date_start.slice(5)}~{b.date_end.slice(5)}</div>
+                        {p.start_date && (
+                          <div className="text-[10px] opacity-75">
+                            距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

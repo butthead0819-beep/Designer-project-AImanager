@@ -11,42 +11,38 @@ interface Bar {
   status: string;
   conflict: boolean;
 }
-interface Marker {
-  name: string;
-  planned_date: string;
-  done: boolean;
-}
 interface GProject {
   id: string;
   name: string;
   status: string;
+  designer: string | null;
+  contractor: string | null;
   bars: Bar[];
-  milestones: Marker[];
 }
 interface Gantt {
-  start: string;
-  end: string;
-  today: string;
   projects: GProject[];
 }
 
-const PX_PER_DAY = 9;
-const LABEL_W = 150;
+// 工種排序(施工順序);未列出的排最後
+const TRADE_ORDER = ["拆除", "水電", "泥作", "砌磚", "木作", "天花", "油漆", "磁磚", "系統", "傢具", "燈具", "衛浴", "驗收"];
+// 案件色相(hue):每欄一個顏色
+const HUES = [25, 205, 145, 280, 48, 330, 175];
 
-const d = (s: string) => new Date(s + "T00:00:00");
-const days = (a: Date, b: Date) => Math.round((b.getTime() - a.getTime()) / 86400000);
+const days = (a: string, b: string) =>
+  Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86400000) + 1;
 
-function monthTicks(start: Date, end: Date) {
-  const ticks: { x: number; label: string }[] = [];
-  const cur = new Date(start.getFullYear(), start.getMonth(), 1);
-  while (cur <= end) {
-    ticks.push({ x: days(start, cur) * PX_PER_DAY, label: `${cur.getFullYear()}/${cur.getMonth() + 1}` });
-    cur.setMonth(cur.getMonth() + 1);
-  }
-  return ticks;
+function tradeRank(cat: string): number {
+  const i = TRADE_ORDER.findIndex((t) => cat.includes(t));
+  return i === -1 ? TRADE_ORDER.length : i;
+}
+// 完成度 → alpha(實色=完成)
+function alphaOf(status: string): number {
+  if (status === "done") return 1;
+  if (status === "in_progress") return 0.55;
+  return 0.25; // scheduled / 其他
 }
 
-export default function GanttPage() {
+export default function GanttMatrixPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["gantt"],
     queryFn: () => apiGet<Gantt>("/api/gantt"),
@@ -57,106 +53,87 @@ export default function GanttPage() {
     return <main className="container py-10 text-muted-foreground">載入中…</main>;
   }
 
-  const start = d(data.start);
-  const end = d(data.end);
-  const span = days(start, end) + 1;
-  const trackW = span * PX_PER_DAY;
-  const todayX = days(start, d(data.today)) * PX_PER_DAY;
-  const ticks = monthTicks(start, end);
+  const projects = data.projects;
 
-  const Track = ({ children }: { children: React.ReactNode }) => (
-    <div className="relative" style={{ width: trackW, minHeight: 1 }}>
-      {/* 今天線 */}
-      <div className="absolute top-0 bottom-0 z-10 w-px bg-accent" style={{ left: todayX }} />
-      {children}
-    </div>
-  );
+  // 蒐集所有工種(列),依施工順序排
+  const tradeSet = new Map<string, number>();
+  for (const p of projects)
+    for (const b of p.bars) {
+      const c = b.category || "其他";
+      if (!tradeSet.has(c)) tradeSet.set(c, tradeRank(c));
+    }
+  const trades = [...tradeSet.keys()].sort((a, b) => tradeSet.get(a)! - tradeSet.get(b)! || a.localeCompare(b));
+
+  const maxDays = Math.max(1, ...projects.flatMap((p) => p.bars.map((b) => days(b.date_start, b.date_end))));
+
+  // 每案 hue;每工種(列)明暗
+  const hueOf = (pi: number) => HUES[pi % HUES.length];
+  const lightOf = (ti: number) => 40 + (trades.length > 1 ? (ti * 28) / (trades.length - 1) : 0);
+
+  // 取某案某工種的代表 bar(取耗時最長者)
+  function cellBar(p: GProject, trade: string): Bar | null {
+    const matches = p.bars.filter((b) => (b.category || "其他") === trade);
+    if (!matches.length) return null;
+    // 撞期優先,其次耗時最長
+    return [...matches].sort(
+      (a, b) =>
+        Number(b.conflict) - Number(a.conflict) ||
+        days(b.date_start, b.date_end) - days(a.date_start, a.date_end)
+    )[0];
+  }
+
+  const cols = `120px repeat(${projects.length}, minmax(150px, 1fr))`;
 
   return (
     <main className="container space-y-4 py-10">
       <div className="flex items-baseline justify-between">
-        <h1 className="text-2xl font-bold">排程甘特圖</h1>
+        <h1 className="text-2xl font-bold">排程矩陣(案件 × 工種)</h1>
         <div className="text-xs text-muted-foreground">
-          <span className="mr-3">▮ 工班</span>
-          <span className="mr-3 text-accent">▮ 撞期</span>
-          <span className="mr-3">◆ 里程碑</span>
-          <span className="text-accent">│ 今天</span>
+          色相=案件　明暗=工種　高度=耗時天數　透明度=完成度　實色=完成　⚠=撞期
         </div>
       </div>
 
       <div className="overflow-x-auto rounded-lg border bg-card">
-        <div style={{ width: LABEL_W + trackW }}>
-          {/* 月份刻度 */}
-          <div className="flex border-b bg-muted/40">
-            <div style={{ width: LABEL_W }} className="flex-none border-r px-3 py-2 text-xs font-medium">
-              案場 / 工班
-            </div>
-            <div className="relative" style={{ width: trackW }}>
-              {ticks.map((t, i) => (
-                <div key={i} className="absolute top-0 border-l border-border/60 py-2 pl-1 text-xs text-muted-foreground"
-                     style={{ left: t.x }}>
-                  {t.label}
-                </div>
-              ))}
-              <div className="py-2 text-xs">&nbsp;</div>
-            </div>
+        <div style={{ display: "grid", gridTemplateColumns: cols }}>
+          {/* 表頭:角落 + 各案(欄)放設計師 */}
+          <div className="sticky left-0 z-10 border-b border-r bg-muted/50 p-2 text-xs font-medium">
+            工種 ＼ 案件
           </div>
-
-          {/* 每案 */}
-          {data.projects.map((p) => (
-            <div key={p.id} className="border-b last:border-0">
-              {/* 案名 + 里程碑列 */}
-              <div className="flex items-stretch bg-secondary/30">
-                <div style={{ width: LABEL_W }} className="flex-none border-r px-3 py-2 text-sm font-semibold">
-                  {p.name}
-                </div>
-                <Track>
-                  <div className="relative h-8">
-                    {p.milestones.map((m, i) => {
-                      const x = days(start, d(m.planned_date)) * PX_PER_DAY;
-                      return (
-                        <div key={i} className="group absolute top-1/2 -translate-y-1/2" style={{ left: x - 5 }}>
-                          <div className={"h-2.5 w-2.5 rotate-45 border " + (m.done ? "bg-primary border-primary" : "bg-card border-muted-foreground")} />
-                          <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 hidden -translate-x-1/2 whitespace-nowrap rounded bg-foreground px-1.5 py-0.5 text-[10px] text-background group-hover:block">
-                            {m.name}（{m.planned_date}）
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </Track>
+          {projects.map((p, pi) => (
+            <div key={p.id} className="border-b border-r p-2">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-block h-3 w-3 rounded-sm" style={{ background: `hsl(${hueOf(pi)} 55% 50%)` }} />
+                <span className="truncate text-sm font-semibold">{p.name}</span>
               </div>
+              <div className="mt-0.5 text-xs text-muted-foreground">設計師：{p.designer ?? "—"}</div>
+            </div>
+          ))}
 
-              {/* 工班長條 */}
-              {p.bars.length === 0 && (
-                <div className="flex">
-                  <div style={{ width: LABEL_W }} className="flex-none border-r px-3 py-2 text-xs text-muted-foreground">
-                    （尚無排程)
-                  </div>
-                  <Track><div className="h-9" /></Track>
-                </div>
-              )}
-              {p.bars.map((b, i) => {
-                const left = days(start, d(b.date_start)) * PX_PER_DAY;
-                const width = (days(d(b.date_start), d(b.date_end)) + 1) * PX_PER_DAY;
+          {/* 每列一個工種 */}
+          {trades.map((trade, ti) => (
+            <div key={trade} style={{ display: "contents" }}>
+              <div className="sticky left-0 z-10 flex items-center border-b border-r bg-muted/30 p-2 text-xs font-medium">
+                {trade}
+              </div>
+              {projects.map((p, pi) => {
+                const b = cellBar(p, trade);
                 return (
-                  <div key={i} className="flex items-center">
-                    <div style={{ width: LABEL_W }} className="flex-none truncate border-r px-3 py-1.5 text-xs">
-                      {b.crew_name}
-                      {b.category && <span className="text-muted-foreground"> · {b.category}</span>}
-                    </div>
-                    <Track>
-                      <div className="relative h-9">
-                        <div
-                          className={"group absolute top-1/2 flex h-5 -translate-y-1/2 items-center overflow-hidden rounded px-2 text-[11px] text-primary-foreground " +
-                            (b.conflict ? "bg-accent" : "bg-primary/85")}
-                          style={{ left, width: Math.max(width, 6) }}
-                          title={`${b.crew_name} ${b.date_start}~${b.date_end}${b.conflict ? "（撞期!）" : ""}`}
-                        >
-                          <span className="truncate">{b.conflict ? "⚠ " : ""}{b.date_start.slice(5)}~{b.date_end.slice(5)}</span>
-                        </div>
+                  <div key={p.id} className="flex items-end border-b border-r p-1.5" style={{ minHeight: 80 }}>
+                    {b && (
+                      <div
+                        className={"w-full overflow-hidden rounded px-1.5 py-1 text-[11px] leading-tight " +
+                          (b.conflict ? "ring-2 ring-accent" : "")}
+                        style={{
+                          height: 22 + (days(b.date_start, b.date_end) / maxDays) * 46,
+                          background: `hsl(${hueOf(pi)} 55% ${lightOf(ti)}% / ${alphaOf(b.status)})`,
+                          color: lightOf(ti) > 55 ? "#2b2620" : "#fff",
+                        }}
+                        title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}${b.conflict ? " · 撞期!" : ""}`}
+                      >
+                        <div className="truncate font-medium">{b.conflict ? "⚠ " : ""}{b.crew_name}</div>
+                        <div className="opacity-80">{days(b.date_start, b.date_end)} 天</div>
                       </div>
-                    </Track>
+                    )}
                   </div>
                 );
               })}
@@ -164,7 +141,9 @@ export default function GanttPage() {
           ))}
         </div>
       </div>
-      <p className="text-xs text-muted-foreground">橫向可捲動。每 30 秒自動刷新。</p>
+      <p className="text-xs text-muted-foreground">
+        透明度依工班狀態:實色=完成、半透明=進行中、最淡=未開始(尚未存真實完成%)。每 30 秒刷新。
+      </p>
     </main>
   );
 }

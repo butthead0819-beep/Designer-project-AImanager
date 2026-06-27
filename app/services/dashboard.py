@@ -87,6 +87,15 @@ async def build_gantt(db: AsyncSession) -> dict:
             dates.append(p.start_date)
         if p.expected_end:
             dates.append(p.expected_end)
+        staff_rows = (
+            await db.execute(
+                select(ProjectStaff, StaffMember)
+                .join(StaffMember, ProjectStaff.staff_id == StaffMember.id)
+                .where(ProjectStaff.project_id == p.id)
+            )
+        ).all()
+        designer = next((s.name for ps, s in staff_rows if ps.role == StaffRole.designer), None)
+        contractor = next((s.name for ps, s in staff_rows if ps.role == StaffRole.contractor), None)
         assigns = (
             await db.execute(
                 select(CrewAssignment).where(CrewAssignment.project_id == p.id).order_by(CrewAssignment.date_start)
@@ -114,6 +123,7 @@ async def build_gantt(db: AsyncSession) -> dict:
                 markers.append({"name": m.name, "planned_date": m.planned_date, "done": m.actual_date is not None})
         out.append({
             "id": str(p.id), "name": p.name, "status": p.status.value,
+            "designer": designer, "contractor": contractor,
             "bars": bars, "milestones": markers,
         })
 

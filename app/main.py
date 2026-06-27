@@ -11,6 +11,7 @@ from app.routers import (
     cases,
     clients,
     costs,
+    crew_schedule,
     dashboard,
     line_webhook,
     materials,
@@ -37,6 +38,7 @@ app.add_middleware(
 
 app.include_router(cases.router)
 app.include_router(dashboard.router)
+app.include_router(crew_schedule.router)
 app.include_router(clients.router)
 app.include_router(projects.router)
 app.include_router(milestones.router)

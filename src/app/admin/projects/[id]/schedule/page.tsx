@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -108,8 +108,8 @@ function Row({
   );
 }
 
-export default function SchedulePage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export default function SchedulePage({ params }: { params: { id: string } }) {
+  const { id } = params;
   const qc = useQueryClient();
   const [msg, setMsg] = useState("");
   const { data: assigns } = useQuery({

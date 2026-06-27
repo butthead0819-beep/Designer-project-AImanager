@@ -1,0 +1,220 @@
+"""工班分支:綁定、查派工、圖片回報、判案場、猜階段、推播統包/設計師。
+
+設計原則:此模組的任何路徑都【不得】推播業主或讀業主/成本資料。
+業主端更新只由 verify_handler 的「通過」路徑發出。
+"""
+import logging
+import secrets
+from datetime import date, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.crew import BindingStatus, Crew
+from app.models.crew_report import CrewReport, CrewReportStatus
+from app.models.project import CrewAssignment, Milestone, Project
+from app.models.staff import StaffMember
+from app.services import line_push
+
+logger = logging.getLogger("crew_handler")
+
+
+# ---------- 綁定 ----------
+async def try_bind(db: AsyncSession, line_user_id: str, text: str) -> list[dict]:
+    """unknown 使用者輸入綁定碼 → 綁到對應的 pending Crew。"""
+    code = text.strip().upper()
+    crew = (
+        await db.execute(
+            select(Crew).where(
+                Crew.binding_code == code, Crew.binding_status == BindingStatus.pending
+            )
+        )
+    ).scalar_one_or_none()
+    if not crew:
+        return [line_push.text_msg("請向統包索取綁定碼後輸入(例如 ABC123),或確認您的帳號已登記。")]
+    crew.line_user_id = line_user_id
+    crew.binding_status = BindingStatus.active
+    crew.binding_code = None
+    await db.commit()
+    return [line_push.text_msg(f"綁定成功,{crew.name}!之後直接傳現場照片即可回報,或問我「今天去哪」。")]
+
+
+# ---------- 查派工 ----------
+def _which_day(text: str) -> tuple[date, str]:
+    if "明天" in text or "明日" in text:
+        return date.today() + timedelta(days=1), "明天"
+    return date.today(), "今天"
+
+
+async def _assignments_on(db: AsyncSession, crew_id, day: date) -> list[tuple[CrewAssignment, Project]]:
+    rows = (
+        await db.execute(
+            select(CrewAssignment, Project)
+            .join(Project, CrewAssignment.project_id == Project.id)
+            .where(
+                CrewAssignment.crew_id == crew_id,
+                CrewAssignment.date_start <= day,
+                CrewAssignment.date_end >= day,
+            )
+            .order_by(CrewAssignment.date_start)
+        )
+    ).all()
+    return [(a, p) for a, p in rows]
+
+
+async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict]:
+    """工班文字:查派工(今天/明天)或說明。"""
+    if any(k in text for k in ("今天", "明天", "明日", "派工", "去哪", "案場", "進場", "排程")):
+        day, label = _which_day(text)
+        pairs = await _assignments_on(db, crew.id, day)
+        if not pairs:
+            return [line_push.text_msg(f"{label}({day.isoformat()})系統上沒有您的派工,請向統包確認排程。")]
+        lines = [f"您{label}({day.isoformat()})的派工:"]
+        for a, p in pairs:
+            stage = a.category or "施工"
+            addr = p.address or ""
+            lines.append(f"• {p.name} — {stage} — {addr}（{a.date_start}~{a.date_end},{a.status}）")
+        return [line_push.text_msg("\n".join(lines))]
+    return [line_push.text_msg("您好!直接傳現場照片即可回報進度;或問我「今天去哪個案場」「明天派工」。")]
+
+
+# ---------- 圖片回報 ----------
+_CATEGORY_HINTS = ["拆除", "水電", "泥作", "砌磚", "木作", "天花", "油漆", "磁磚", "系統", "傢具", "燈具", "衛浴", "驗收"]
+
+
+async def _guess_milestone(db: AsyncSession, project_id, category: str | None, caption: str) -> Milestone | None:
+    """用 category / caption 關鍵字猜一個未完成里程碑;猜不到取第一個未完成。"""
+    ms = (
+        await db.execute(
+            select(Milestone)
+            .where(Milestone.project_id == project_id, Milestone.actual_date.is_(None))
+            .order_by(Milestone.sort_order)
+        )
+    ).scalars().all()
+    if not ms:
+        return None
+    hint = (category or "") + " " + (caption or "")
+    for kw in _CATEGORY_HINTS:
+        if kw in hint:
+            for m in ms:
+                if kw in m.name:
+                    return m
+    return ms[0]
+
+
+async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, milestone: Milestone | None) -> None:
+    """推播所有 active Staff(統包+設計師),Flex + 通過/通過並完成/退回 按鈕。"""
+    staff = (await db.execute(select(StaffMember).where(StaffMember.active.is_(True)))).scalars().all()
+    stage = milestone.name if milestone else "(未判定階段)"
+    body_lines = [
+        f"🔔 {crew.name} 回報進度",
+        f"案場:{project.name}",
+        f"階段:{stage}",
+        f"照片:{len(report.photos)} 張",
+    ]
+    if report.note:
+        body_lines.append(f"備註:{report.note}")
+    rid = str(report.id)
+    flex = {
+        "type": "flex",
+        "altText": f"{crew.name} 回報 {project.name} 進度,待驗證",
+        "contents": {
+            "type": "bubble",
+            "body": {
+                "type": "box", "layout": "vertical", "spacing": "sm",
+                "contents": [{"type": "text", "text": ln, "wrap": True, "size": "sm"} for ln in body_lines],
+            },
+            "footer": {
+                "type": "box", "layout": "vertical", "spacing": "sm",
+                "contents": [
+                    {"type": "button", "style": "primary", "color": "#3a7a3a",
+                     "action": {"type": "postback", "label": "通過並標記完成",
+                                "data": f"action=approve_complete&report={rid}", "displayText": "通過並標記完成"}},
+                    {"type": "button", "style": "secondary",
+                     "action": {"type": "postback", "label": "通過(僅進度照)",
+                                "data": f"action=approve&report={rid}", "displayText": "通過"}},
+                    {"type": "button", "style": "secondary",
+                     "action": {"type": "postback", "label": "退回",
+                                "data": f"action=reject&report={rid}", "displayText": "退回"}},
+                ],
+            },
+        },
+    }
+    for s in staff:
+        await line_push.push_messages(s.line_user_id, [flex])
+
+
+async def _finalize_report(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, caption: str) -> None:
+    """補上猜測里程碑、轉 pending_review、推播 Staff。"""
+    milestone = await _guess_milestone(db, project.id, crew.category, caption)
+    report.milestone_id = milestone.id if milestone else None
+    report.status = CrewReportStatus.pending_review
+    await db.commit()
+    await db.refresh(report)
+    await _notify_staff(db, report, project, crew, milestone)
+
+
+async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, caption: str) -> list[dict]:
+    """工班傳照片 → 判案場 → 建待驗證回報。R2 上線前先存 Line message id + 佔位 URL。"""
+    placeholder = f"https://placehold.co/640x480/ddd/555?text=Pending+Review"
+    pairs = await _assignments_on(db, crew.id, date.today())
+
+    if not pairs:
+        return [line_push.text_msg("今天系統上沒有您的派工,請先向統包確認排程後再回報。")]
+
+    if len(pairs) == 1:
+        _, project = pairs[0]
+        report = CrewReport(
+            project_id=project.id, crew_id=crew.id, photos=[placeholder],
+            line_message_ids=[message_id], note=caption or None,
+            status=CrewReportStatus.pending_review,
+        )
+        db.add(report)
+        await db.commit()
+        await db.refresh(report)
+        await _finalize_report(db, report, project, crew, caption or "")
+        return [line_push.text_msg("已收到,送統包驗證中 ✅")]
+
+    # 多案:建 awaiting_project,回快速按鈕讓工班選
+    report = CrewReport(
+        crew_id=crew.id, photos=[placeholder], line_message_ids=[message_id],
+        note=caption or None, status=CrewReportStatus.awaiting_project,
+    )
+    db.add(report)
+    await db.commit()
+    await db.refresh(report)
+    items = [
+        {"type": "action", "action": {"type": "postback", "label": p.name[:20],
+         "data": f"action=pick_project&report={report.id}&project={p.id}", "displayText": p.name}}
+        for _, p in pairs[:13]
+    ]
+    return [{"type": "text", "text": "這張照片是哪個案場?", "quickReply": {"items": items}}]
+
+
+async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, project_id: str) -> list[dict]:
+    """多案情境:工班選了案場 → 補 project_id → 轉待驗證 + 推播 Staff。"""
+    report = await db.get(CrewReport, report_id)
+    if not report or report.crew_id != crew.id or report.status != CrewReportStatus.awaiting_project:
+        return [line_push.text_msg("這筆回報已處理或不存在。")]
+    project = await db.get(Project, project_id)
+    if not project:
+        return [line_push.text_msg("找不到該案場。")]
+    report.project_id = project.id
+    await db.commit()
+    await _finalize_report(db, report, project, crew, report.note or "")
+    return [line_push.text_msg(f"已收到({project.name}),送統包驗證中 ✅")]
+
+
+# ---------- 統包/設計師 用 Line 建立工班(綁定前置)----------
+async def staff_create_crew(db: AsyncSession, text: str) -> list[dict]:
+    """指令:新增工班 <名稱> <工種> → 建 Crew + 產生綁定碼。"""
+    parts = text.replace("新增工班", "", 1).split()
+    if not parts:
+        return [line_push.text_msg("用法:新增工班 王師傅 水電")]
+    name = parts[0]
+    category = parts[1] if len(parts) > 1 else None
+    code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
+    crew = Crew(name=name, category=category, binding_code=code, binding_status=BindingStatus.pending)
+    db.add(crew)
+    await db.commit()
+    return [line_push.text_msg(f"已建立工班「{name}」({category or '未填工種'})。\n綁定碼:{code}\n請工班加機器人後輸入此碼完成綁定。")]

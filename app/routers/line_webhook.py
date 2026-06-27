@@ -1,48 +1,90 @@
-"""Line webhook 接收骨架 — POST /webhook/line。
+"""Line webhook — POST /webhook/line。
 
-簽章驗證 + 事件分派。實際的意圖解析與回覆在 services/line_handler.py。
-Phase 2 才會接上真正的 Line push；此處先把事件導到 handler 並記錄。
+簽章驗證 → 依來人角色(工班/內部/業主/未綁)分流:
+  - 業主文字  → line_handler(既有 Q&A,Gemini)
+  - 工班文字  → 查派工 / 說明
+  - 工班圖片  → 建待驗證回報 + 推播統包/設計師
+  - 內部文字  → 退回原因 / 新增工班 / 說明
+  - postback  → 工班選案場 / 內部驗證(通過/退回)
+  - 未綁定    → 綁定碼流程
+工班分支永不接觸業主(資訊緩衝層)。
 """
 import base64
 import hashlib
 import hmac
 import logging
+from urllib.parse import parse_qs
 
-import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import line_handler
+from app.services import crew_handler, identity, line_handler, line_push, verify_handler
+from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
 router = APIRouter(prefix="/webhook", tags=["line"])
 
 
-async def _reply_to_line(reply_token: str | None, text: str) -> None:
-    """用 reply_token 透過 Line Reply API 回覆業主。"""
-    if not settings.line_channel_access_token or not reply_token:
-        return
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(
-            "https://api.line.me/v2/bot/message/reply",
-            headers={"Authorization": f"Bearer {settings.line_channel_access_token}"},
-            json={"replyToken": reply_token, "messages": [{"type": "text", "text": text}]},
-        )
-        if resp.status_code != 200:
-            logger.warning("Line reply failed: %s %s", resp.status_code, resp.text)
-
-
 def _verify_signature(body: bytes, signature: str | None) -> bool:
     if not settings.line_channel_secret:
-        # 開發階段未設定 secret 時放行，方便本地測試
-        return True
+        return True  # 開發未設 secret 時放行
     if not signature:
         return False
     mac = hmac.new(settings.line_channel_secret.encode(), body, hashlib.sha256).digest()
     expected = base64.b64encode(mac).decode()
     return hmac.compare_digest(expected, signature)
+
+
+async def _route_message(db, kind, actor, event) -> list[dict]:
+    msg = event.get("message", {})
+    mtype = msg.get("type")
+    line_user_id = event.get("source", {}).get("userId")
+
+    if mtype == "image":
+        if kind == "crew":
+            return await crew_handler.handle_crew_image(db, actor, msg.get("id"), "")
+        return [text_msg("收到照片了。目前只有登記的工班可以回報進度喔。")]
+
+    if mtype != "text":
+        return []  # 其他訊息型別(貼圖/位置…)Phase A 先略
+    text = msg.get("text", "")
+
+    if kind == "client":
+        reply = await line_handler.handle_line_message(line_user_id, text, db)
+        return [text_msg(reply)]
+    if kind == "crew":
+        return await crew_handler.handle_crew_text(db, actor, text)
+    if kind == "staff":
+        # 1) 正在補退回原因? 2) 新增工班指令 3) 說明
+        reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
+        if reason is not None:
+            return reason
+        if text.strip().startswith("新增工班"):
+            return await crew_handler.staff_create_crew(db, text)
+        return [text_msg("內部指令:輸入「新增工班 王師傅 水電」建立工班並取得綁定碼。工班回報會推播給您驗證。")]
+    # unknown → 綁定碼
+    return await crew_handler.try_bind(db, line_user_id, text)
+
+
+async def _route_postback(db, kind, actor, event) -> list[dict]:
+    data = parse_qs(event.get("postback", {}).get("data", ""))
+    action = (data.get("action") or [""])[0]
+    report_id = (data.get("report") or [""])[0]
+
+    if action == "pick_project":
+        if kind != "crew":
+            return []
+        project_id = (data.get("project") or [""])[0]
+        return await crew_handler.handle_pick_project(db, actor, report_id, project_id)
+
+    if action in ("approve", "approve_complete", "reject"):
+        if kind != "staff":
+            return [text_msg("只有統包/設計師可以驗證。")]
+        return await verify_handler.handle_verify_postback(db, actor, action, report_id)
+
+    return []
 
 
 @router.post("/line", status_code=status.HTTP_200_OK)
@@ -57,17 +99,21 @@ async def line_webhook(
 
     payload = await request.json()
     for event in payload.get("events", []):
-        if event.get("type") != "message" or event.get("message", {}).get("type") != "text":
+        etype = event.get("type")
+        if etype not in ("message", "postback"):
             continue
         line_user_id = event.get("source", {}).get("userId")
-        text = event["message"]["text"]
-        logger.info("[LINE] from userId=%s text=%r", line_user_id, text)
+        kind, actor = await identity.resolve_actor(db, line_user_id)
+        logger.info("[LINE] %s from kind=%s userId=%s", etype, kind, line_user_id)
         try:
-            reply_text = await line_handler.handle_line_message(line_user_id, text, db)
+            if etype == "message":
+                messages = await _route_message(db, kind, actor, event)
+            else:
+                messages = await _route_postback(db, kind, actor, event)
         except Exception:
-            # LLM 暫時忙線（如 Gemini 503）或其他錯誤時，給業主友善回覆而非靜默
-            logger.exception("handle_line_message failed")
-            reply_text = "不好意思，系統忙線中，請稍後再傳一次 🙏"
-        await _reply_to_line(event.get("replyToken"), reply_text)
+            logger.exception("webhook handler failed")
+            messages = [text_msg("不好意思,系統忙線中,請稍後再試 🙏")]
+        if messages:
+            await line_push.reply_messages(event.get("replyToken"), messages)
 
     return {"ok": True}

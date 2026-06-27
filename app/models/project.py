@@ -93,6 +93,10 @@ class CrewAssignment(UUIDPrimaryKey, Timestamps, Base):
     milestone_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("milestones.id", ondelete="SET NULL"), nullable=True
     )
+    # 連到 Crew 身分(綁 Line 後用此查派工);保留 crew_name 顯示用、向後相容
+    crew_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("crews.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     crew_name: Mapped[str] = mapped_column(String(120))
     category: Mapped[str | None] = mapped_column(String(40), nullable=True)  # 水電/木作/泥作…
     date_start: Mapped[date | None] = mapped_column(Date, nullable=True)

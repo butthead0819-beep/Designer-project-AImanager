@@ -2,10 +2,13 @@
 from app.models.case import Case
 from app.models.client import Client
 from app.models.cost import ChangeOrder, CostItem, Payment
+from app.models.crew import Crew
+from app.models.crew_report import CrewReport
 from app.models.design_issue import DesignIssue
 from app.models.feedback import Feedback, WarrantyRequest
 from app.models.material import Material
 from app.models.project import CrewAssignment, Milestone, Project
+from app.models.staff import StaffMember
 
 __all__ = [
     "Case",
@@ -20,4 +23,7 @@ __all__ = [
     "Feedback",
     "WarrantyRequest",
     "DesignIssue",
+    "Crew",
+    "StaffMember",
+    "CrewReport",
 ]

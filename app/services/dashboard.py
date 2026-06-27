@@ -75,6 +75,57 @@ async def conflict_map(db: AsyncSession) -> dict:
     return m
 
 
+def _planned_days(a) -> int | None:
+    if a.date_start and a.date_end:
+        return (a.date_end - a.date_start).days + 1
+    return None
+
+
+def trade_pct(a) -> int:
+    """工種完成度 = 實際 ÷ 預計(已完工=100、未開工=0;上限100)。"""
+    pd = _planned_days(a)
+    if not pd:
+        return 100 if a.status == "done" else 0
+    if a.status == "done":
+        return 100
+    if a.actual_days:
+        return min(100, round(a.actual_days / pd * 100))
+    return 0
+
+
+def _contributed_days(a) -> int:
+    pd = _planned_days(a) or 0
+    if a.status == "done":
+        return pd
+    if a.actual_days:
+        return min(a.actual_days, pd)
+    return 0
+
+
+def _expected_days(a, today: date) -> int:
+    pd = _planned_days(a)
+    if not pd or not a.date_start:
+        return 0
+    return max(0, min((today - a.date_start).days + 1, pd))
+
+
+def project_progress(assignments: list, today: date) -> dict:
+    """業主完成度 + 進度狀態(超前/符合/落後)。"""
+    planned = sum(_planned_days(a) or 0 for a in assignments)
+    contributed = sum(_contributed_days(a) for a in assignments)
+    expected = sum(_expected_days(a, today) for a in assignments)
+    owner_pct = round(contributed / planned * 100) if planned else 0
+    var = round((contributed - expected) / planned * 100) if planned else 0
+    status = "ahead" if var > 5 else ("behind" if var < -5 else "on_track")
+    return {
+        "completion_pct": owner_pct,
+        "schedule_status": status,
+        "variance_pct": var,
+        "planned_days": planned,
+        "actual_days": contributed,
+    }
+
+
 async def build_gantt(db: AsyncSession) -> dict:
     """跨案甘特圖資料:每案工班排程長條 + 里程碑標記。"""
     today = date.today()
@@ -116,6 +167,7 @@ async def build_gantt(db: AsyncSession) -> dict:
                 "crew_name": a.crew_name, "category": a.category,
                 "date_start": a.date_start, "date_end": a.date_end,
                 "status": a.status, "conflict": bool(cw), "conflict_with": cw,
+                "pct": trade_pct(a), "planned_days": _planned_days(a), "actual_days": a.actual_days,
             })
         ms = (
             await db.execute(
@@ -173,15 +225,15 @@ async def build_dashboard(db: AsyncSession) -> dict:
         designer = next((s.name for ps, s in staff_rows if ps.role == StaffRole.designer), None)
         contractor = next((s.name for ps, s in staff_rows if ps.role == StaffRole.contractor), None)
 
-        crews = (
-            await db.execute(
-                select(CrewAssignment).where(
-                    CrewAssignment.project_id == p.id,
-                    CrewAssignment.date_start <= week_end,
-                    CrewAssignment.date_end >= week_start,
-                ).order_by(CrewAssignment.date_start)
-            )
+        all_assigns = (
+            await db.execute(select(CrewAssignment).where(CrewAssignment.project_id == p.id))
         ).scalars().all()
+        progress = project_progress(all_assigns, today)
+        crews = [
+            c for c in all_assigns
+            if c.date_start and c.date_end and c.date_start <= week_end and c.date_end >= week_start
+        ]
+        crews.sort(key=lambda c: c.date_start)
 
         pending_reports = (
             await db.execute(
@@ -207,6 +259,9 @@ async def build_dashboard(db: AsyncSession) -> dict:
             "designer": designer,
             "contractor": contractor,
             "progress": {"done": done, "total": total, "pct": round(done * 100 / total) if total else 0},
+            "completion_pct": progress["completion_pct"],
+            "schedule_status": progress["schedule_status"],
+            "variance_pct": progress["variance_pct"],
             "next_milestone": (
                 {"name": next_m.name, "planned_date": next_m.planned_date} if next_m else None
             ),

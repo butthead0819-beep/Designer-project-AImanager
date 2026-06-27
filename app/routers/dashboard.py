@@ -19,6 +19,11 @@ async def get_dashboard(db: AsyncSession = Depends(get_db)):
     return await dash.build_dashboard(db)
 
 
+@router.get("/gantt")
+async def get_gantt(db: AsyncSession = Depends(get_db)):
+    return await dash.build_gantt(db)
+
+
 # ---- 內部成員 ----
 class StaffCreate(BaseModel):
     name: str

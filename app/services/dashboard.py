@@ -49,6 +49,79 @@ async def find_conflicts(db: AsyncSession) -> list[dict]:
     return conflicts
 
 
+async def _conflict_assignment_ids(db: AsyncSession) -> set:
+    """回所有「撞期」的 CrewAssignment id(同工班、日期重疊)。"""
+    rows = (
+        await db.execute(select(CrewAssignment).where(CrewAssignment.crew_id.isnot(None)))
+    ).scalars().all()
+    by_crew: dict = defaultdict(list)
+    for a in rows:
+        by_crew[a.crew_id].append(a)
+    ids: set = set()
+    for items in by_crew.values():
+        for i in range(len(items)):
+            for j in range(i + 1, len(items)):
+                a, b = items[i], items[j]
+                if not (a.date_start and a.date_end and b.date_start and b.date_end):
+                    continue
+                if a.date_start <= b.date_end and b.date_start <= a.date_end:
+                    ids.add(a.id)
+                    ids.add(b.id)
+    return ids
+
+
+async def build_gantt(db: AsyncSession) -> dict:
+    """跨案甘特圖資料:每案工班排程長條 + 里程碑標記。"""
+    today = date.today()
+    conflict_ids = await _conflict_assignment_ids(db)
+    projects = (
+        await db.execute(
+            select(Project).where(Project.status != ProjectStatus.completed).order_by(Project.created_at)
+        )
+    ).scalars().all()
+
+    dates: list[date] = [today]
+    out: list[dict] = []
+    for p in projects:
+        if p.start_date:
+            dates.append(p.start_date)
+        if p.expected_end:
+            dates.append(p.expected_end)
+        assigns = (
+            await db.execute(
+                select(CrewAssignment).where(CrewAssignment.project_id == p.id).order_by(CrewAssignment.date_start)
+            )
+        ).scalars().all()
+        bars = []
+        for a in assigns:
+            if not (a.date_start and a.date_end):
+                continue
+            dates.extend([a.date_start, a.date_end])
+            bars.append({
+                "crew_name": a.crew_name, "category": a.category,
+                "date_start": a.date_start, "date_end": a.date_end,
+                "status": a.status, "conflict": a.id in conflict_ids,
+            })
+        ms = (
+            await db.execute(
+                select(Milestone).where(Milestone.project_id == p.id).order_by(Milestone.sort_order)
+            )
+        ).scalars().all()
+        markers = []
+        for m in ms:
+            if m.planned_date:
+                dates.append(m.planned_date)
+                markers.append({"name": m.name, "planned_date": m.planned_date, "done": m.actual_date is not None})
+        out.append({
+            "id": str(p.id), "name": p.name, "status": p.status.value,
+            "bars": bars, "milestones": markers,
+        })
+
+    start = min(dates) if dates else today
+    end = max(dates) if dates else today
+    return {"start": start, "end": end, "today": today, "projects": out}
+
+
 async def build_dashboard(db: AsyncSession) -> dict:
     today = date.today()
     week_start = today - timedelta(days=today.weekday())

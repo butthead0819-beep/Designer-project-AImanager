@@ -1,8 +1,19 @@
 // API base URL 由環境變數取得（規格書 7.2）
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+// 帶上登入者的 Supabase access token（瀏覽器端才有；後端 ops API 會驗證）。
+async function authHeaders(json = false): Promise<Record<string, string>> {
+  const h: Record<string, string> = json ? { "Content-Type": "application/json" } : {};
+  if (typeof window !== "undefined") {
+    const { getAccessToken } = await import("./supabase/client");
+    const token = await getAccessToken();
+    if (token) h["Authorization"] = `Bearer ${token}`;
+  }
+  return h;
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", headers: await authHeaders() });
   if (!res.ok) throw new Error(`GET ${path} failed: ${res.status}`);
   return res.json();
 }
@@ -10,7 +21,7 @@ export async function apiGet<T>(path: string): Promise<T> {
 export async function apiPost<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await authHeaders(true),
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`POST ${path} failed: ${res.status}`);
@@ -20,7 +31,7 @@ export async function apiPost<T>(path: string, body: unknown): Promise<T> {
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
+    headers: await authHeaders(true),
     body: JSON.stringify(body),
   });
   if (!res.ok) throw new Error(`PATCH ${path} failed: ${res.status}`);
@@ -28,7 +39,7 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
 }
 
 export async function apiDelete(path: string): Promise<void> {
-  const res = await fetch(`${API_URL}${path}`, { method: "DELETE" });
+  const res = await fetch(`${API_URL}${path}`, { method: "DELETE", headers: await authHeaders() });
   if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`);
 }
 

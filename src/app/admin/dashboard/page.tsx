@@ -144,6 +144,10 @@ export default function DashboardPage() {
                 {p.this_week_crews.length === 0 ? "無" :
                   p.this_week_crews.map((c) => `${c.crew_name}(${c.category ?? ""} ${c.date_start}~${c.date_end})`).join("、")}
               </div>
+
+              <a href={`/admin/projects/${p.id}/schedule`} className="inline-block text-xs font-medium text-primary hover:underline">
+                編輯排程 / 填實際天數 →
+              </a>
             </CardContent>
           </Card>
         ))}

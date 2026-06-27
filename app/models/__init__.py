@@ -8,6 +8,7 @@ from app.models.design_issue import DesignIssue
 from app.models.feedback import Feedback, WarrantyRequest
 from app.models.material import Material
 from app.models.project import CrewAssignment, Milestone, Project
+from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember
 
 __all__ = [
@@ -26,4 +27,5 @@ __all__ = [
     "Crew",
     "StaffMember",
     "CrewReport",
+    "ProjectStaff",
 ]

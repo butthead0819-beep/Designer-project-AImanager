@@ -133,7 +133,7 @@ export default function GanttMatrixPage() {
                         title={`${b.crew_name} · ${b.category ?? ""} · ${b.date_start}~${b.date_end}(${days(b.date_start, b.date_end)}天)· ${b.status}${b.conflict ? " · 撞期!" : ""}`}
                       >
                         <div className="truncate font-medium">{b.conflict ? "⚠ " : ""}{b.crew_name}</div>
-                        <div className="text-[10px] opacity-85">{b.date_start.slice(5)}~{b.date_end.slice(5)}</div>
+                        <div className="text-[10px] opacity-85">{b.date_start.slice(5).replace("-", "/")}~{b.date_end.slice(5).replace("-", "/")}</div>
                         {p.start_date && (
                           <div className="text-[10px] opacity-75">
                             距開工 {Math.max(0, Math.round((new Date(b.date_start).getTime() - new Date(p.start_date).getTime()) / 86400000))} 天

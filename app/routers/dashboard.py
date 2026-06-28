@@ -11,6 +11,7 @@ from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
 from app.services import dashboard as dash
 from app.services import line_push
+from app.services import reminders as rem
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -18,6 +19,12 @@ router = APIRouter(prefix="/api", tags=["dashboard"])
 @router.get("/dashboard")
 async def get_dashboard(db: AsyncSession = Depends(get_db)):
     return await dash.build_dashboard(db)
+
+
+@router.post("/run-reminders")
+async def run_reminders(db: AsyncSession = Depends(get_db)):
+    """手動立即執行每日提醒(逾期/撞期/隔天派工),回傳統計與預覽。"""
+    return await rem.send_reminders(db)
 
 
 @router.post("/notify-conflicts")

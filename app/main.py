@@ -1,10 +1,14 @@
 """設計誠信 Design Trust — FastAPI 進入點。"""
 import logging
+from contextlib import asynccontextmanager
 
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+from apscheduler.triggers.cron import CronTrigger
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 logging.basicConfig(level=logging.INFO)
+_log = logging.getLogger("scheduler")
 
 from app.auth import require_user
 from app.config import settings
@@ -22,10 +26,37 @@ from app.routers import (
     track,
 )
 
+async def _run_daily_reminders() -> None:
+    from app.database import AsyncSessionLocal
+    from app.services import reminders
+
+    try:
+        async with AsyncSessionLocal() as db:
+            result = await reminders.send_reminders(db)
+        _log.info("daily reminders: %s", {k: v for k, v in result.items() if k != "preview"})
+    except Exception:  # noqa: BLE001 — 排程內錯誤不可中斷程序
+        _log.exception("daily reminders failed")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    scheduler = AsyncIOScheduler(timezone="Asia/Taipei")
+    # 每日 08:00 推當天提醒(逾期 / 撞期 / 隔天派工)
+    scheduler.add_job(_run_daily_reminders, CronTrigger(hour=8, minute=0), id="daily_reminders")
+    scheduler.start()
+    _log.info("scheduler started (daily reminders 08:00 Asia/Taipei)")
+    app.state.scheduler = scheduler
+    try:
+        yield
+    finally:
+        scheduler.shutdown(wait=False)
+
+
 app = FastAPI(
     title="設計誠信 Design Trust API",
     description="室內設計案場管理後端：案場 / 里程碑 / 成本 / 建材 / Line 整合。",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

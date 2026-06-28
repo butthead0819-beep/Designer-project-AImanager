@@ -19,6 +19,7 @@ dependencies = [
     "redis>=5.2",
     "python-multipart>=0.0.20",
     "pyjwt>=2.13.0",
+    "apscheduler>=3.11.2",
 ]
 
 [dependency-groups]

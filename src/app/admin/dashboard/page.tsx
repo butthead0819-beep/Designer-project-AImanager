@@ -70,13 +70,36 @@ export default function DashboardPage() {
       ),
   });
 
+  const [remindMsg, setRemindMsg] = useState("");
+  const remind = useMutation({
+    mutationFn: () =>
+      apiPost<{ total: number; sent: number; by_kind: { overdue: number; conflict: number; dispatch: number } }>(
+        "/api/run-reminders",
+        {}
+      ),
+    onSuccess: (r) =>
+      setRemindMsg(
+        `產生 ${r.total} 則提醒(逾期${r.by_kind.overdue}/撞期${r.by_kind.conflict}/隔天派工${r.by_kind.dispatch}),` +
+          (r.sent > 0 ? `已實送 ${r.sent} 則。` : "實送 0(收件人尚未綁定 Line)。")
+      ),
+  });
+
   if (isLoading || !data) {
     return <main className="container py-10 text-muted-foreground">載入中…</main>;
   }
 
   return (
     <main className="container space-y-8 py-10">
-      <h1 className="text-2xl font-bold">營運總覽</h1>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold">營運總覽</h1>
+        <div className="text-right">
+          <Button size="sm" variant="secondary" onClick={() => remind.mutate()} disabled={remind.isPending}>
+            立即發送今日提醒
+          </Button>
+          {remindMsg && <p className="mt-1 max-w-xs text-xs text-muted-foreground">{remindMsg}</p>}
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">每日 08:00 自動發送逾期 / 撞期 / 隔天派工提醒到 Line。</p>
 
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="進行中案場" value={data.summary.active} />

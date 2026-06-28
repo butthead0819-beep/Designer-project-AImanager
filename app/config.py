@@ -34,7 +34,8 @@ class Settings(BaseSettings):
 
     # --- Supabase Auth ---
     supabase_url: str = ""
-    supabase_jwt_secret: str = ""
+    supabase_jwt_secret: str = ""  # 保留(目前改用 REST 驗證,不需此值)
+    supabase_anon_key: str = ""    # publishable / anon key，後端驗 token 當 apikey 用
 
     @property
     def cors_origin_list(self) -> list[str]:

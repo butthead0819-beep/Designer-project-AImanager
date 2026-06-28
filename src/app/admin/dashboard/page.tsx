@@ -93,7 +93,7 @@ export default function DashboardPage() {
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">營運總覽</h1>
         <div className="text-right">
-          <Button size="sm" variant="secondary" onClick={() => remind.mutate()} disabled={remind.isPending}>
+          <Button size="sm" variant="outline" onClick={() => remind.mutate()} disabled={remind.isPending}>
             立即發送今日提醒
           </Button>
           {remindMsg && <p className="mt-1 max-w-xs text-xs text-muted-foreground">{remindMsg}</p>}

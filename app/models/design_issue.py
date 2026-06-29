@@ -2,7 +2,7 @@
 import enum
 import uuid
 
-from sqlalchemy import Enum, ForeignKey, String, Text
+from sqlalchemy import ARRAY, Enum, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -26,6 +26,7 @@ class DesignIssue(UUIDPrimaryKey, Timestamps, Base):
     raised_by: Mapped[str | None] = mapped_column(String(80), nullable=True)  # 統包/工班/業主
     category: Mapped[str | None] = mapped_column(String(60), nullable=True)  # 水電/泥作/木作…
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)  # 設計師回覆
+    photos: Mapped[list[str]] = mapped_column(ARRAY(String), default=list, server_default="{}")  # 業主提問附圖
     status: Mapped[DesignIssueStatus] = mapped_column(
         Enum(DesignIssueStatus, name="design_issue_status"), default=DesignIssueStatus.open
     )

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import crew_handler, identity, line_handler, line_push, verify_handler
+from app.services import crew_handler, identity, line_handler, line_push, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
@@ -45,22 +45,31 @@ async def _route_message(db, kind, actor, event) -> list[dict]:
     if mtype == "image":
         if kind == "crew":
             return await crew_handler.handle_crew_image(db, actor, msg.get("id"), "")
-        return [text_msg("收到照片了。目前只有登記的工班可以回報進度喔。")]
+        if kind == "client":
+            return await owner_qa.handle_owner_image(db, actor, msg.get("id"), line_user_id)
+        return [text_msg("收到照片了。如需提問請傳照片後接著用文字描述問題。")]
 
     if mtype != "text":
         return []  # 其他訊息型別(貼圖/位置…)Phase A 先略
     text = msg.get("text", "")
 
     if kind == "client":
+        # 業主有待補問題(剛傳過照片)→ 當作提問轉設計師;否則走一般 Q&A
+        qa = await owner_qa.handle_owner_text(db, line_user_id, text)
+        if qa is not None:
+            return qa
         reply = await line_handler.handle_line_message(line_user_id, text, db)
         return [text_msg(reply)]
     if kind == "crew":
         return await crew_handler.handle_crew_text(db, actor, text)
     if kind == "staff":
-        # 1) 正在補退回原因? 2) 新增工班指令 3) 說明
+        # 1) 補退回原因 2) 回覆業主提問 3) 新增工班 4) 說明
         reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
         if reason is not None:
             return reason
+        answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
+        if answer is not None:
+            return answer
         if text.strip().startswith("新增工班"):
             return await crew_handler.staff_create_crew(db, text)
         return [text_msg("內部指令:輸入「新增工班 王師傅 水電」建立工班並取得綁定碼。工班回報會推播給您驗證。")]

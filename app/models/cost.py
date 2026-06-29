@@ -52,7 +52,15 @@ class ChangeOrder(UUIDPrimaryKey, Timestamps, Base):
     )
 
 
+class PaymentStatus(str, enum.Enum):
+    pending = "pending"  # 草稿（尚未請款）
+    issued = "issued"    # 已開立請款單、待業主付款
+    paid = "paid"        # 已收款
+
+
 class Payment(UUIDPrimaryKey, Timestamps, Base):
+    """請款 / 收款（期款）。pending → issued（請款）→ paid（收款）。"""
+
     __tablename__ = "payments"
 
     project_id: Mapped[uuid.UUID] = mapped_column(
@@ -60,4 +68,13 @@ class Payment(UUIDPrimaryKey, Timestamps, Base):
     )
     phase: Mapped[str] = mapped_column(String(80))  # 期別，例：頭期/二期/尾款
     amount: Mapped[float] = mapped_column(Numeric(12, 2), default=0)
-    paid_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[PaymentStatus] = mapped_column(
+        Enum(PaymentStatus, name="payment_status"),
+        default=PaymentStatus.pending,
+        server_default=PaymentStatus.pending.value,
+    )
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)     # 應付款日
+    issued_date: Mapped[date | None] = mapped_column(Date, nullable=True)  # 開立請款日
+    paid_date: Mapped[date | None] = mapped_column(Date, nullable=True)    # 實收款日
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(default=0, server_default="0")

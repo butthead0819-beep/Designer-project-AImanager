@@ -4,12 +4,19 @@
 也不在意新版(asymmetric)或舊版(HS256)簽章方式。
 未設定 supabase_url 時放行(demo 不被卡),設定後 ops API 一律需有效 token。
 """
+import logging
+
 import httpx
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.database import get_db
+from app.models.staff import StaffMember, StaffRole
 
+logger = logging.getLogger("auth")
 _bearer = HTTPBearer(auto_error=False)
 
 
@@ -34,3 +41,42 @@ async def require_user(
     if resp.status_code != 200:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "登入憑證無效或過期")
     return resp.json()
+
+
+async def current_staff(
+    user: dict | None = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+) -> StaffMember | None:
+    """把登入者(Supabase email)對應到 StaffMember，取得角色。
+
+    demo(未設 supabase)或 email 未登記為 staff 時回 None；呼叫端自行決定是否放行。
+    """
+    if not user:
+        return None
+    email = (user.get("email") or "").strip().lower()
+    if not email:
+        return None
+    row = await db.execute(
+        select(StaffMember).where(StaffMember.email.ilike(email), StaffMember.active.is_(True))
+    )
+    return row.scalar_one_or_none()
+
+
+def require_role(*roles: StaffRole):
+    """角色閘門 factory。財務等敏感 router 用 require_role(StaffRole.contractor)。
+
+    相容性策略:demo 放行;email 未對應到 staff 也放行(回溯相容手建帳號),
+    僅當「有對應 staff 且角色不符」才擋。完整鎖權需先把 staff email 對齊登入帳號。
+    """
+
+    async def _guard(staff: StaffMember | None = Depends(current_staff)) -> StaffMember | None:
+        if staff is None:
+            return None  # demo / 未登記 → 放行（回溯相容）
+        if staff.role not in roles:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN,
+                f"此功能僅限 {'/'.join(r.value for r in roles)}，您的角色為 {staff.role.value}",
+            )
+        return staff
+
+    return _guard

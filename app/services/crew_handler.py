@@ -3,20 +3,43 @@
 設計原則:此模組的任何路徑都【不得】推播業主或讀業主/成本資料。
 業主端更新只由 verify_handler 的「通過」路徑發出。
 """
+import io
 import logging
 import secrets
+import uuid
 from datetime import date, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.crew import BindingStatus, Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember
-from app.services import line_push
+from app.services import line_push, r2_client
 
 logger = logging.getLogger("crew_handler")
+
+_PLACEHOLDER = "https://placehold.co/640x480/ddd/555?text=Pending+Review"
+_EXT = {"image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "image/webp": "webp"}
+
+
+async def _store_line_image(message_id: str) -> str:
+    """抓 Line 圖片 → 上傳 R2 → 回真實 URL。R2 未設定或抓取失敗時回佔位圖。"""
+    if not (settings.r2_public_url and settings.r2_access_key_id):
+        return _PLACEHOLDER
+    fetched = await line_push.fetch_message_content(message_id)
+    if not fetched:
+        return _PLACEHOLDER
+    data, content_type = fetched
+    ext = _EXT.get(content_type.split(";")[0].strip(), "jpg")
+    key = f"crew-reports/{date.today().isoformat()}/{uuid.uuid4()}.{ext}"
+    try:
+        return await r2_client.upload_fileobj(io.BytesIO(data), key, content_type=content_type)
+    except Exception:  # noqa: BLE001 — 上傳失敗不可中斷回報流程
+        logger.exception("R2 upload failed for line message %s", message_id)
+        return _PLACEHOLDER
 
 
 # ---------- 綁定 ----------
@@ -155,17 +178,18 @@ async def _finalize_report(db: AsyncSession, report: CrewReport, project: Projec
 
 
 async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, caption: str) -> list[dict]:
-    """工班傳照片 → 判案場 → 建待驗證回報。R2 上線前先存 Line message id + 佔位 URL。"""
-    placeholder = f"https://placehold.co/640x480/ddd/555?text=Pending+Review"
+    """工班傳照片 → 判案場 → 建待驗證回報。圖片即時抓下上 R2(失敗退佔位圖)。"""
     pairs = await _assignments_on(db, crew.id, date.today())
 
     if not pairs:
         return [line_push.text_msg("今天系統上沒有您的派工,請先向統包確認排程後再回報。")]
 
+    photo_url = await _store_line_image(message_id)
+
     if len(pairs) == 1:
         _, project = pairs[0]
         report = CrewReport(
-            project_id=project.id, crew_id=crew.id, photos=[placeholder],
+            project_id=project.id, crew_id=crew.id, photos=[photo_url],
             line_message_ids=[message_id], note=caption or None,
             status=CrewReportStatus.pending_review,
         )
@@ -177,7 +201,7 @@ async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, capti
 
     # 多案:建 awaiting_project,回快速按鈕讓工班選
     report = CrewReport(
-        crew_id=crew.id, photos=[placeholder], line_message_ids=[message_id],
+        crew_id=crew.id, photos=[photo_url], line_message_ids=[message_id],
         note=caption or None, status=CrewReportStatus.awaiting_project,
     )
     db.add(report)

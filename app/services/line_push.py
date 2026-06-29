@@ -8,10 +8,31 @@ from app.config import settings
 logger = logging.getLogger("line_push")
 PUSH_URL = "https://api.line.me/v2/bot/message/push"
 REPLY_URL = "https://api.line.me/v2/bot/message/reply"
+CONTENT_URL = "https://api-data.line.me/v2/bot/message/{message_id}/content"
 
 
 def _headers() -> dict:
     return {"Authorization": f"Bearer {settings.line_channel_access_token}"}
+
+
+async def fetch_message_content(message_id: str) -> tuple[bytes, str] | None:
+    """抓取使用者傳來的圖片/檔案原始內容。回傳 (bytes, content_type)。
+
+    Line 訊息內容有時效(數分鐘),故工班一傳照片就要立刻抓下來上 R2。
+    未設 token / 抓取失敗時回 None,呼叫端應退回佔位圖。
+    """
+    if not settings.line_channel_access_token or not message_id:
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=20) as client:
+            resp = await client.get(CONTENT_URL.format(message_id=message_id), headers=_headers())
+        if resp.status_code != 200:
+            logger.warning("Line content fetch failed: %s %s", resp.status_code, resp.text[:200])
+            return None
+        return resp.content, resp.headers.get("content-type", "image/jpeg")
+    except httpx.HTTPError:
+        logger.exception("Line content fetch error")
+        return None
 
 
 async def push_messages(to: str | None, messages: list[dict]) -> None:
@@ -44,3 +65,8 @@ async def push_text(to: str | None, text: str) -> None:
 
 def text_msg(text: str) -> dict:
     return {"type": "text", "text": text}
+
+
+def image_msg(url: str) -> dict:
+    # Line 要求 https；R2 公開網址即 https
+    return {"type": "image", "originalContentUrl": url, "previewImageUrl": url}

@@ -21,9 +21,12 @@ from app.routers import (
     dashboard,
     line_webhook,
     materials,
+    me,
     milestones,
     projects,
+    punch_items,
     track,
+    uploads,
 )
 
 async def _run_daily_reminders() -> None:
@@ -71,6 +74,7 @@ app.add_middleware(
 
 _auth = [Depends(require_user)]
 app.include_router(cases.router)
+app.include_router(me.router)
 app.include_router(dashboard.router, dependencies=_auth)
 app.include_router(crew_schedule.router, dependencies=_auth)
 app.include_router(clients.router)
@@ -78,6 +82,8 @@ app.include_router(projects.router)
 app.include_router(milestones.router)
 app.include_router(costs.router)
 app.include_router(materials.router)
+app.include_router(punch_items.router)
+app.include_router(uploads.router, dependencies=_auth)
 app.include_router(track.router)
 app.include_router(line_webhook.router)
 

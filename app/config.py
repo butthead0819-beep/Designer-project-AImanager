@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # --- App ---
     app_env: str = "development"
     api_base_url: str = "http://localhost:8000"
+    # 前台公開網址（業主追蹤頁、變更單確認連結用）；空字串時推播不附連結。
+    web_base_url: str = ""
     cors_origins: str = "http://localhost:3000"
 
     # --- Database ---

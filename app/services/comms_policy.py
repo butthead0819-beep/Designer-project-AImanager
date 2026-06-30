@@ -58,6 +58,9 @@ _POLICY: dict[tuple[Role, Role, MessageType], PolicyDecision] = {
     (Role.system, Role.contractor, MessageType.schedule_conflict): PolicyDecision(allowed=True),
     (Role.system, Role.designer,   MessageType.schedule_conflict): PolicyDecision(allowed=True),
 
+    # system -> crew: punch-item assignment notice
+    (Role.system, Role.crew, MessageType.punch_notice):           PolicyDecision(allowed=True),
+
     # system -> client: crew-report downstream notifications (allowed — sends directly)
     (Role.system, Role.client, MessageType.milestone_notice):     PolicyDecision(allowed=True),
     (Role.system, Role.client, MessageType.change_order_notice):  PolicyDecision(allowed=True),

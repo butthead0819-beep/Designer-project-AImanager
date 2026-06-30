@@ -66,6 +66,11 @@ def test_system_to_designer_schedule_conflict_allowed():
     assert d.allowed is True
 
 
+def test_system_to_crew_punch_notice_allowed():
+    d = policy_decision(Role.system, Role.crew, MessageType.punch_notice)
+    assert d.allowed is True
+
+
 # ---------------------------------------------------------------------------
 # system->client notifications are plain-allowed (no longer requires_review)
 # ---------------------------------------------------------------------------

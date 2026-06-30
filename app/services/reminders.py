@@ -19,6 +19,8 @@ from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
 from app.services import dashboard, line_push
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 logger = logging.getLogger("reminders")
 
@@ -127,13 +129,21 @@ async def build_reminders(db: AsyncSession, today: date | None = None) -> list[d
     return out
 
 
+_KIND_DISPATCH: dict[str, tuple[Role, MessageType]] = {
+    "overdue":  (Role.contractor, MessageType.reminder),
+    "conflict": (Role.contractor, MessageType.schedule_conflict),
+    "dispatch": (Role.crew,       MessageType.reminder),
+}
+
+
 async def send_reminders(db: AsyncSession, today: date | None = None) -> dict:
     """送出提醒(有綁 Line 才實送),回傳統計與預覽。"""
     items = await build_reminders(db, today)
     sent = 0
     for it in items:
         if it["to_line"]:
-            await line_push.push_text(it["to_line"], it["text"])
+            recipient, msg_type = _KIND_DISPATCH[it["kind"]]
+            await dispatch(Role.system, recipient, msg_type, [line_push.text_msg(it["text"])], to=it["to_line"])
             sent += 1
     by_kind = {k: sum(1 for i in items if i["kind"] == k) for k in ("overdue", "conflict", "dispatch")}
     logger.info("[REMINDERS] total=%d sent=%d kinds=%s", len(items), sent, by_kind)

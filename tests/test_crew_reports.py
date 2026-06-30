@@ -5,9 +5,11 @@ line_push.push_messages is monkeypatched so no real Line calls are made.
 Unique line IDs avoid clashing with test_crew_flow / test_verify_handler constants.
 """
 
+import pytest
 import httpx
 from sqlalchemy import delete
 
+from app.auth import require_user
 from app.database import AsyncSessionLocal, engine
 from app.main import app
 from app.models.client import Client
@@ -22,6 +24,14 @@ _CREW_LINE_ID   = "U_crtest_crew_002"
 
 # Populated by _seed(), cleared by _cleanup().
 _ids: dict = {}
+
+
+@pytest.fixture(autouse=True)
+def _allow_demo_auth():
+    """Override require_user so these tests pass even when SUPABASE_URL is set."""
+    app.dependency_overrides[require_user] = lambda: None
+    yield
+    app.dependency_overrides.pop(require_user, None)
 
 
 async def _cleanup() -> None:
@@ -44,7 +54,6 @@ async def _cleanup() -> None:
 
 
 async def _seed() -> None:
-    await engine.dispose()
     async with AsyncSessionLocal() as db:
         client = Client(name="CR Test Client", line_user_id=_CLIENT_LINE_ID)
         db.add(client)

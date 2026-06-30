@@ -78,6 +78,12 @@
   .card .g{color:#b91c1c}
   footer{margin-top:40px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
   code{background:#f1f5f9;padding:1px 6px;border-radius:5px;font-size:12.5px}
+  @media (max-width:640px){
+    .roles{grid-template-columns:repeat(2,1fr)}
+    .steps{flex-direction:column}
+    .step{flex:1 1 auto;width:100%}
+    .chev{transform:rotate(90deg);justify-content:center;padding:3px 0}
+  }
 </style>
 </head>
 <body>

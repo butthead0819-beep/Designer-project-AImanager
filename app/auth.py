@@ -65,12 +65,18 @@ async def current_staff(
 def require_role(*roles: StaffRole):
     """角色閘門 factory。財務等敏感 router 用 require_role(StaffRole.contractor)。
 
-    相容性策略:demo 放行;email 未對應到 staff 也放行(回溯相容手建帳號),
-    僅當「有對應 staff 且角色不符」才擋。完整鎖權需先把 staff email 對齊登入帳號。
+    相容性策略:demo / 未對應帳號預設放行(回溯相容)。
+    設定 RBAC_ENFORCE=true 後，staff 未對應帳號也回 403（完整鎖權模式）。
+    有對應 staff 但角色不符，兩種模式都回 403。
     """
 
     async def _guard(staff: StaffMember | None = Depends(current_staff)) -> StaffMember | None:
         if staff is None:
+            if settings.rbac_enforce:
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN,
+                    "此帳號尚未對應到 staff，RBAC 已啟用",
+                )
             return None  # demo / 未登記 → 放行（回溯相容）
         if staff.role not in roles:
             raise HTTPException(

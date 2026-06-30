@@ -37,6 +37,22 @@ async def _notify_crew(db: AsyncSession, report: CrewReport, text: str, message_
         await dispatch(Role.contractor, Role.crew, message_type, [line_push.text_msg(text)], to=crew.line_user_id)
 
 
+async def apply_reject_reason(db: AsyncSession, report: CrewReport, reason: str) -> None:
+    """Persist the reject reason and notify the crew. Single source of truth for
+    the reject-notice message, shared by the Line two-step flow and the backend API."""
+    report.reject_reason = reason.strip()
+    await db.commit()
+    stage = ""
+    if report.milestone_id:
+        m = await db.get(Milestone, report.milestone_id)
+        stage = m.name if m else ""
+    await _notify_crew(
+        db, report,
+        f"您回報的「{stage}」被退回:{reason.strip()}\n請補拍/處理後重新傳照片。",
+        MessageType.reject_notice,
+    )
+
+
 async def handle_verify_postback(
     db: AsyncSession, staff: StaffMember, action: str, report_id: str
 ) -> list[dict]:
@@ -100,15 +116,5 @@ async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text:
     report = await db.get(CrewReport, report_id)
     if not report:
         return [line_push.text_msg("找不到該回報,原因未送出。")]
-    report.reject_reason = text.strip()
-    await db.commit()
-    stage = ""
-    if report.milestone_id:
-        m = await db.get(Milestone, report.milestone_id)
-        stage = m.name if m else ""
-    await _notify_crew(
-        db, report,
-        f"您回報的「{stage}」被退回:{text.strip()}\n請補拍/處理後重新傳照片。",
-        MessageType.reject_notice,
-    )
+    await apply_reject_reason(db, report, text)
     return [line_push.text_msg("已將退回原因轉達工班。")]

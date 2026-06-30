@@ -12,10 +12,8 @@ from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
 from app.models.staff import StaffMember
-from app.services import line_push
+from app.repositories.pending_comms import pop_pending
 from app.services import verify_handler
-from app.services.comms_dispatch import dispatch
-from app.services.comms_policy import MessageType, Role
 
 router = APIRouter(prefix="/api", tags=["crew-reports"])
 
@@ -126,36 +124,14 @@ async def reject_report(
 ):
     reviewer = await _resolve_reviewer(db, staff, body.staff_id)
     await verify_handler.handle_verify_postback(db, reviewer, "reject", report_id)
-
+    # handle_verify_postback parks a pending row only for Line-bound reviewers; clear it so
+    # the reason isn't also awaited over Line, then apply the reason once (shared helper).
     if reviewer.line_user_id:
-        # Reviewer has a Line binding: handle_verify_postback set a pending row for them.
-        # Consume it and notify crew via the same handle_staff_reject_reason path.
-        await verify_handler.handle_staff_reject_reason(db, reviewer, body.reason)
-    else:
-        # No Line binding: set reject_reason and dispatch reject_notice directly.
-        report = await db.get(CrewReport, uuid.UUID(report_id))
-        if report:
-            report.reject_reason = body.reason.strip()
-            await db.commit()
-            crew = await db.get(Crew, report.crew_id)
-            milestone_name = ""
-            if report.milestone_id:
-                m = await db.get(Milestone, report.milestone_id)
-                milestone_name = m.name if m else ""
-            if crew and crew.line_user_id:
-                await dispatch(
-                    Role.contractor,
-                    Role.crew,
-                    MessageType.reject_notice,
-                    [line_push.text_msg(
-                        f"您回報的「{milestone_name}」被退回:{body.reason.strip()}\n請補拍/處理後重新傳照片。"
-                    )],
-                    to=crew.line_user_id,
-                )
-
+        await pop_pending(db, reviewer.line_user_id, "staff_reject")
     report = await db.get(CrewReport, uuid.UUID(report_id))
     if not report:
         raise HTTPException(404, "回報不存在")
+    await verify_handler.apply_reject_reason(db, report, body.reason)
     return {
         "id": str(report.id),
         "status": report.status.value,

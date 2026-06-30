@@ -26,6 +26,19 @@
   h2{font-size:20px;margin:40px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
   .lead{color:var(--muted);margin:-6px 0 18px;font-size:15px}
 
+  /* collapsible sections (native <details>, no JS) */
+  details.sec{margin-top:40px;border-bottom:2px solid var(--line)}
+  details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
+    font-size:20px;font-weight:700;color:var(--ink);padding-bottom:8px;user-select:none}
+  details.sec>summary::-webkit-details-marker{display:none}
+  details.sec>summary::before{content:"▸";color:var(--muted);font-size:14px;transition:transform .15s ease}
+  details.sec[open]>summary::before{transform:rotate(90deg)}
+  details.sec>summary:hover{color:var(--client)}
+  details.sec>summary .hint{margin-left:auto;font-size:12px;font-weight:500;color:var(--muted)}
+  details.sec[open]>summary .hint{visibility:hidden}
+  details.sec>*:not(summary){animation:reveal .2s ease}
+  @keyframes reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
   /* role cards */
   .roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
   .role{border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 16px;border-top:4px solid}
@@ -113,7 +126,8 @@
     </div>
   </div>
 
-  <h2>誰能傳給誰</h2>
+  <details class="sec">
+  <summary>誰能傳給誰<span class="hint">點開查看</span></summary>
   <p class="lead">下表是系統允許的訊息流；未列出的組合一律封鎖（預設拒絕）。</p>
   <table class="matrix">
     <thead><tr><th>從</th><th></th><th>到</th><th>訊息內容</th></tr></thead>
@@ -128,8 +142,10 @@
       <tr class="blocked"><td><span class="pill p-crew">工班</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td><span class="no">✕ 封鎖</span> — 工班不能直接聯繫業主</td></tr>
     </tbody>
   </table>
+  </details>
 
-  <h2>三大訊息流程</h2>
+  <details class="sec">
+  <summary>三大訊息流程<span class="hint">點開查看</span></summary>
 
   <div class="flow">
     <h4>🔧 工地進度：回報 → 審查 → 通知</h4>
@@ -168,8 +184,10 @@
     </div>
     <div class="branch">↳ 未綁定 Line 的人只計入預覽、不會實際發送；系統不會越過護欄直接打擾業主。</div>
   </div>
+  </details>
 
-  <h2>各角色：你會收到 / 你能傳</h2>
+  <details class="sec">
+  <summary>各角色：你會收到 / 你能傳<span class="hint">點開查看</span></summary>
   <div class="sum">
     <div class="card client"><h4>🏠 業主</h4><ul>
       <li><b>會收到：</b>里程碑完成通知、變更單通知、設計師的回覆</li>
@@ -186,6 +204,7 @@
       <li><b>能傳：</b>向統包回報進度（照片）</li>
       <li class="g">不能直接傳給業主</li></ul></div>
   </div>
+  </details>
 
   <footer>
     本頁依系統訊息政策（<code>comms_policy</code> 調度器）整理，與實際傳遞行為一致。<br>

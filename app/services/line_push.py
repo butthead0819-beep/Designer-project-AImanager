@@ -1,4 +1,20 @@
-"""Line Push / Reply 封裝(主動推播 + 回覆),供工班通報與驗證流程使用。"""
+"""Line messaging 封裝 — 兩條獨立通道:
+
+Channel 1 — Dispatcher-private PUSH (主動推播):
+  push_messages(to, messages) / push_text(to, text)
+  主動推播至某 userId。此通道為 comms_dispatch.dispatch() 的私有通道,
+  僅 app/services/comms_dispatch.py 可呼叫(policy-gated,role/system 訊息)。
+  任何其他呼叫端若需推播,應透過 dispatch() — 嚴禁繞過。
+
+Channel 2 — Webhook REPLY (同步回覆):
+  reply_messages(reply_token, messages)
+  透過 LINE replyToken 同步回覆觸發本次 webhook 的發話者。
+  此通道限 app/routers/line_webhook.py 直接呼叫,作為對入站訊息的 ack 回覆。
+
+Out of scope — Payload builders (非發送):
+  text_msg(text) / image_msg(url) 回傳 dict,不發送任何訊息,
+  可在任何地方呼叫。
+"""
 import logging
 
 import httpx

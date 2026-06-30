@@ -13,26 +13,28 @@ from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
 from app.models.staff import StaffMember
+from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 logger = logging.getLogger("verify_handler")
 
-# 退回原因暫存:staff line_user_id → report_id(等該 Staff 下一則文字當原因)。
-# Phase A 用記憶體暫存;服務重啟會清空(可接受的暫態 UI 狀態)。
-_pending_reject: dict[str, str] = {}
-
 
 async def _notify_owner(db: AsyncSession, project: Project, text: str) -> None:
-    """推播業主(只有這裡會做)。"""
+    """推播業主(只有這裡會做)。milestone_notice requires_review=True → dispatch queues, no push."""
     client = await db.get(Client, project.client_id)
     if client and client.line_user_id:
-        await line_push.push_text(client.line_user_id, text)
+        await dispatch(
+            Role.system, Role.client, MessageType.milestone_notice,
+            [line_push.text_msg(text)], to=client.line_user_id,
+        )
 
 
-async def _notify_crew(db: AsyncSession, report: CrewReport, text: str) -> None:
+async def _notify_crew(db: AsyncSession, report: CrewReport, text: str, message_type: MessageType) -> None:
     crew = await db.get(Crew, report.crew_id)
     if crew and crew.line_user_id:
-        await line_push.push_text(crew.line_user_id, text)
+        await dispatch(Role.contractor, Role.crew, message_type, [line_push.text_msg(text)], to=crew.line_user_id)
 
 
 async def handle_verify_postback(
@@ -65,13 +67,13 @@ async def handle_verify_postback(
                 milestone.notified_at = datetime.now(timezone.utc)
         await db.commit()
 
-        # ★ 唯一推播業主的出口
+        # ★ 唯一推播業主的出口 (milestone_notice requires_review → queued, not sent to Line)
         if project:
             verb = "完成" if report.mark_completed else "有新進度"
             await _notify_owner(
                 db, project, f"您的案場「{project.name}」{stage} {verb}了,附現場照片 {len(report.photos)} 張。"
             )
-        await _notify_crew(db, report, f"您回報的「{stage}」已通過 ✅,謝謝!")
+        await _notify_crew(db, report, f"您回報的「{stage}」已通過 ✅,謝謝!", MessageType.dispatch_order)
         done = "並標記完成" if report.mark_completed else ""
         return [line_push.text_msg(f"已通過{done}:{stage}。業主已收到通知。")]
 
@@ -82,7 +84,7 @@ async def handle_verify_postback(
         report.reviewed_at = datetime.now(timezone.utc)
         await db.commit()
         if staff.line_user_id:
-            _pending_reject[staff.line_user_id] = str(report.id)
+            await set_pending(db, staff.line_user_id, "staff_reject", str(report.id))
         return [line_push.text_msg("已退回。請直接輸入退回原因(會轉給工班),例如:防水沒做滿,請補做。")]
 
     return [line_push.text_msg("未知的操作。")]
@@ -90,9 +92,11 @@ async def handle_verify_postback(
 
 async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text: str) -> list[dict] | None:
     """若該 Staff 正在補退回原因,處理之;否則回 None 交給其他文字流程。"""
-    if not staff.line_user_id or staff.line_user_id not in _pending_reject:
+    if not staff.line_user_id:
         return None
-    report_id = _pending_reject.pop(staff.line_user_id)
+    report_id = await pop_pending(db, staff.line_user_id, "staff_reject")
+    if not report_id:
+        return None
     report = await db.get(CrewReport, report_id)
     if not report:
         return [line_push.text_msg("找不到該回報,原因未送出。")]
@@ -103,6 +107,8 @@ async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text:
         m = await db.get(Milestone, report.milestone_id)
         stage = m.name if m else ""
     await _notify_crew(
-        db, report, f"您回報的「{stage}」被退回:{text.strip()}\n請補拍/處理後重新傳照片。"
+        db, report,
+        f"您回報的「{stage}」被退回:{text.strip()}\n請補拍/處理後重新傳照片。",
+        MessageType.reject_notice,
     )
     return [line_push.text_msg("已將退回原因轉達工班。")]

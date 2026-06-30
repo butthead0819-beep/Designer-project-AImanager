@@ -7,6 +7,7 @@ from app.models.crew_report import CrewReport
 from app.models.design_issue import DesignIssue
 from app.models.feedback import Feedback, WarrantyRequest
 from app.models.material import Material
+from app.models.pending_comms import PendingComm
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.punch_item import PunchItem
@@ -30,4 +31,5 @@ __all__ = [
     "CrewReport",
     "ProjectStaff",
     "PunchItem",
+    "PendingComm",
 ]

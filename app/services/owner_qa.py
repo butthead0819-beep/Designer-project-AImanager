@@ -5,7 +5,7 @@
 2. 業主接著傳文字 → 當問題內容 → 推給該案設計師(Line)→ 設計師進入待回覆
 3. 設計師在 Line 回覆 → 答案推回業主
 
-待補/待回覆狀態用記憶體暫存(重啟清空,與 verify_handler 一致)。
+待補/待回覆狀態以 DB 持久化(pending_comms table),重啟不遺失。
 """
 import logging
 
@@ -17,15 +17,13 @@ from app.models.design_issue import DesignIssue, DesignIssueStatus
 from app.models.project import Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
+from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 from app.services.crew_handler import _store_line_image
 
 logger = logging.getLogger("owner_qa")
-
-# client_line → issue_id(等業主補問題文字)
-_pending_question: dict[str, str] = {}
-# designer_line → issue_id(等設計師回覆)
-_pending_answer: dict[str, str] = {}
 
 
 async def _client_project(db: AsyncSession, client: Client) -> Project | None:
@@ -64,13 +62,13 @@ async def handle_owner_image(db: AsyncSession, client: Client, message_id: str, 
     db.add(issue)
     await db.commit()
     await db.refresh(issue)
-    _pending_question[line_user_id] = str(issue.id)
+    await set_pending(db, line_user_id, "owner_question", str(issue.id))
     return [line_push.text_msg("📷 收到照片!請接著用文字描述您的問題,我會轉給設計師回覆。")]
 
 
 async def handle_owner_text(db: AsyncSession, line_user_id: str, text: str) -> list[dict] | None:
     """業主有待補問題時,把文字當問題內容並轉給設計師;否則回 None(交給一般問答)。"""
-    issue_id = _pending_question.pop(line_user_id, None)
+    issue_id = await pop_pending(db, line_user_id, "owner_question")
     if not issue_id:
         return None
     issue = await db.get(DesignIssue, issue_id)
@@ -89,8 +87,8 @@ async def handle_owner_text(db: AsyncSession, line_user_id: str, text: str) -> l
         msgs.append(line_push.text_msg(
             f"🏠 {project.name} 業主提問:\n{text}\n\n請直接回覆本訊息回答,我會轉給業主。"
         ))
-        await line_push.push_messages(designer.line_user_id, msgs)
-        _pending_answer[designer.line_user_id] = str(issue.id)
+        await dispatch(Role.client, Role.designer, MessageType.owner_question, msgs, to=designer.line_user_id)
+        await set_pending(db, designer.line_user_id, "designer_answer", str(issue.id))
         return [line_push.text_msg("✅ 已將您的問題轉給設計師,有回覆會立刻通知您。")]
 
     logger.info("[OWNER_QA] no designer Line for project %s; issue %s waiting in backend", project.id, issue.id)
@@ -99,7 +97,7 @@ async def handle_owner_text(db: AsyncSession, line_user_id: str, text: str) -> l
 
 async def handle_designer_answer(db: AsyncSession, line_user_id: str, text: str) -> list[dict] | None:
     """設計師有待回覆問題時,把文字當答案並推回業主;否則回 None。"""
-    issue_id = _pending_answer.pop(line_user_id, None)
+    issue_id = await pop_pending(db, line_user_id, "designer_answer")
     if not issue_id:
         return None
     issue = await db.get(DesignIssue, issue_id)
@@ -112,9 +110,10 @@ async def handle_designer_answer(db: AsyncSession, line_user_id: str, text: str)
     project = await db.get(Project, issue.project_id)
     client = await db.get(Client, project.client_id) if project else None
     if client and client.line_user_id:
-        await line_push.push_text(
-            client.line_user_id,
-            f"💬 設計師回覆您的提問「{issue.title}」:\n{text}",
+        await dispatch(
+            Role.designer, Role.client, MessageType.designer_answer,
+            [line_push.text_msg(f"💬 設計師回覆您的提問「{issue.title}」:\n{text}")],
+            to=client.line_user_id,
         )
         return [line_push.text_msg("✅ 已回覆業主。")]
     return [line_push.text_msg("✅ 已記錄回覆(業主未綁定 Line,無法即時通知)。")]

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Trust — Line 訊息流程</title>
+<style>
+  :root{
+    --client:#2563eb; --client-bg:#eff6ff;
+    --designer:#7c3aed; --designer-bg:#f5f3ff;
+    --contractor:#059669; --contractor-bg:#ecfdf5;
+    --crew:#ea580c; --crew-bg:#fff7ed;
+    --system:#475569; --system-bg:#f1f5f9;
+    --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+    line-height:1.65;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:920px;margin:0 auto;padding:32px 20px 64px}
+  header.hero{text-align:center;padding:28px 0 8px}
+  .hero h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+  .hero p{color:var(--muted);margin:0;font-size:16px}
+  .tag{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:3px 12px;margin-bottom:14px;background:#fff}
+  h2{font-size:20px;margin:40px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  .lead{color:var(--muted);margin:-6px 0 18px;font-size:15px}
+
+  /* collapsible sections (native <details>, no JS) */
+  details.sec{margin-top:40px;border-bottom:2px solid var(--line)}
+  details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
+    font-size:20px;font-weight:700;color:var(--ink);min-height:44px;padding:6px 0 8px;user-select:none}
+  details.sec>summary:focus-visible{outline:2px solid var(--client);outline-offset:3px;border-radius:6px}
+  details.sec>summary::-webkit-details-marker{display:none}
+  details.sec>summary::before{content:"▸";color:var(--muted);font-size:14px;transition:transform .15s ease}
+  details.sec[open]>summary::before{transform:rotate(90deg)}
+  details.sec>summary:hover{color:var(--client)}
+  details.sec>summary .hint{margin-left:auto;font-size:12px;font-weight:500;color:var(--muted)}
+  details.sec[open]>summary .hint{visibility:hidden}
+  details.sec>*:not(summary){animation:reveal .2s ease}
+  @keyframes reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+
+  /* role cards */
+  .roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .role{border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 16px;border-top:4px solid}
+  .role .ic{font-size:22px}
+  .role h3{margin:6px 0 2px;font-size:16px}
+  .role small{color:var(--muted)}
+  .role.client{border-top-color:var(--client)} .role.designer{border-top-color:var(--designer)}
+  .role.contractor{border-top-color:var(--contractor)} .role.crew{border-top-color:var(--crew)}
+  .role.system{border-top-color:var(--system)}
+
+  /* guardrail callout */
+  .guard{margin:20px 0;border:1px solid #fecaca;background:#fef2f2;border-radius:14px;padding:16px 18px;display:flex;gap:14px;align-items:flex-start}
+  .guard .ic{font-size:26px;line-height:1}
+  .guard b{color:#b91c1c}
+  .guard p{margin:4px 0 0;color:#7f1d1d;font-size:14.5px}
+
+  /* matrix */
+  .matrix{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14.5px}
+  .matrix th,.matrix td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line)}
+  .matrix thead th{background:#f8fafc;color:var(--muted);font-weight:600;font-size:13px}
+  .matrix tr:last-child td{border-bottom:none}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .p-client{background:var(--client-bg);color:var(--client)} .p-designer{background:var(--designer-bg);color:var(--designer)}
+  .p-contractor{background:var(--contractor-bg);color:var(--contractor)} .p-crew{background:var(--crew-bg);color:var(--crew)}
+  .p-system{background:var(--system-bg);color:var(--system)}
+  .arrow{color:var(--muted);padding:0 4px}
+  .blocked td{background:#fef2f2}
+  .no{color:#b91c1c;font-weight:700}
+
+  /* flow chains */
+  .flow{border:1px solid var(--line);background:#fff;border-radius:14px;padding:18px 18px 6px;margin-bottom:16px}
+  .flow h4{margin:0 0 12px;font-size:16px;display:flex;align-items:center;gap:8px}
+  .steps{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+  .step{flex:1 1 130px;min-width:120px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;position:relative}
+  .step .who{font-size:12px;font-weight:700;margin-bottom:2px}
+  .step .what{font-size:13.5px;color:var(--ink)}
+  .step.c-client{background:var(--client-bg)} .step.c-designer{background:var(--designer-bg)}
+  .step.c-contractor{background:var(--contractor-bg)} .step.c-crew{background:var(--crew-bg)} .step.c-system{background:var(--system-bg)}
+  .chev{display:flex;align-items:center;color:var(--muted);font-size:18px}
+  .branch{font-size:13px;color:var(--muted);margin:10px 0 4px;padding-left:2px}
+
+  /* per-role summary */
+  .sum{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .card{border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 16px;border-top:4px solid}
+  .card.client{border-top-color:var(--client)} .card.designer{border-top-color:var(--designer)}
+  .card.contractor{border-top-color:var(--contractor)} .card.crew{border-top-color:var(--crew)}
+  .card h4{margin:0 0 8px;font-size:15px}
+  .card ul{margin:0;padding-left:18px;font-size:13.5px;color:#334155}
+  .card li{margin:3px 0}
+  .card .g{color:#b91c1c}
+  footer{margin-top:40px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
+  code{background:#f1f5f9;padding:1px 6px;border-radius:5px;font-size:12.5px}
+  @media (max-width:640px){
+    .roles{grid-template-columns:repeat(2,1fr)}
+    .steps{flex-direction:column}
+    .step{flex:1 1 auto;width:100%}
+    .chev{transform:rotate(90deg);justify-content:center;padding:3px 0}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="tag">Design Trust · Line 訊息流程</div>
+    <h1>訊息會怎麼傳遞給每個角色</h1>
+    <p>所有 Line 訊息都經過系統的「訊息調度器」統一控管 — 誰能傳給誰、會收到什麼，一頁看懂。</p>
+  </header>
+
+  <h2>四個角色 ＋ 系統</h2>
+  <p class="lead">每個人在 Line 上的身分固定為其中一種，決定了能傳與會收到的訊息。</p>
+  <div class="roles">
+    <div class="role client"><div class="ic">🏠</div><h3>業主</h3><small>client · 案場屋主</small></div>
+    <div class="role designer"><div class="ic">✏️</div><h3>設計師</h3><small>designer</small></div>
+    <div class="role contractor"><div class="ic">🧰</div><h3>統包</h3><small>contractor · 工程統籌</small></div>
+    <div class="role crew"><div class="ic">👷</div><h3>工班</h3><small>crew · 現場施工</small></div>
+    <div class="role system"><div class="ic">🤖</div><h3>系統</h3><small>自動通知 / 提醒</small></div>
+  </div>
+
+  <div class="guard">
+    <div class="ic">🛡️</div>
+    <div>
+      <b>資訊護欄：工班不會直接傳訊息給業主</b>
+      <p>現場工班與業主之間隔著統包與設計師。工班的回報一律先經統包審查，通過後才由系統通知業主。任何「工班 → 業主」的直接訊息都會被系統擋下。</p>
+    </div>
+  </div>
+
+  <details class="sec">
+  <summary>誰能傳給誰<span class="hint">點開查看</span></summary>
+  <p class="lead">下表是系統允許的訊息流；未列出的組合一律封鎖（預設拒絕）。</p>
+  <table class="matrix">
+    <thead><tr><th>從</th><th></th><th>到</th><th>訊息內容</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill p-crew">工班</span></td><td class="arrow">→</td><td><span class="pill p-contractor">統包</span></td><td>進度回報（照片）</td></tr>
+      <tr><td><span class="pill p-contractor">統包</span></td><td class="arrow">→</td><td><span class="pill p-crew">工班</span></td><td>派工、退回原因、缺失通知</td></tr>
+      <tr><td><span class="pill p-client">業主</span></td><td class="arrow">→</td><td><span class="pill p-designer">設計師</span></td><td>提問（照片＋文字）</td></tr>
+      <tr><td><span class="pill p-designer">設計師</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td>回覆提問</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-contractor">統包</span> <span class="pill p-designer">設計師</span></td><td>每日提醒、工班撞期通知</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-crew">工班</span></td><td>隔天派工提醒、缺失指派</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td>里程碑完成通知、變更單通知</td></tr>
+      <tr class="blocked"><td><span class="pill p-crew">工班</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td><span class="no">✕ 封鎖</span> — 工班不能直接聯繫業主</td></tr>
+    </tbody>
+  </table>
+  </details>
+
+  <details class="sec">
+  <summary>三大訊息流程<span class="hint">點開查看</span></summary>
+
+  <div class="flow">
+    <h4>🔧 工地進度：回報 → 審查 → 通知</h4>
+    <div class="steps">
+      <div class="step c-crew"><div class="who" style="color:var(--crew)">工班</div><div class="what">現場拍照回報進度</div></div>
+      <div class="chev">→</div>
+      <div class="step c-contractor"><div class="who" style="color:var(--contractor)">統包審查</div><div class="what">Line 直接通過/退回，或後台驗證佇列</div></div>
+      <div class="chev">→</div>
+      <div class="step c-system"><div class="who" style="color:var(--system)">系統</div><div class="what">通過才更新里程碑</div></div>
+      <div class="chev">→</div>
+      <div class="step c-client"><div class="who" style="color:var(--client)">業主</div><div class="what">收到「○○ 已完成，附現場照片」</div></div>
+    </div>
+    <div class="branch">↳ 若統包<b>退回</b>：系統把退回原因傳回 <span class="pill p-crew">工班</span>，請其補拍重傳。業主在通過前不會收到任何通知。</div>
+  </div>
+
+  <div class="flow">
+    <h4>💬 業主提問：問 → 轉設計師 → 回覆</h4>
+    <div class="steps">
+      <div class="step c-client"><div class="who" style="color:var(--client)">業主</div><div class="what">傳照片＋問題</div></div>
+      <div class="chev">→</div>
+      <div class="step c-designer"><div class="who" style="color:var(--designer)">設計師</div><div class="what">收到提問，於 Line 回覆</div></div>
+      <div class="chev">→</div>
+      <div class="step c-client"><div class="who" style="color:var(--client)">業主</div><div class="what">收到設計師的回覆</div></div>
+    </div>
+    <div class="branch">↳ 問題與回覆都會留存在案場紀錄中（待補問題、待回覆狀態都存於資料庫，重啟不遺失）。</div>
+  </div>
+
+  <div class="flow">
+    <h4>🔔 系統自動提醒（每日 08:00）</h4>
+    <div class="steps">
+      <div class="step c-system"><div class="who" style="color:var(--system)">系統偵測</div><div class="what">逾期里程碑 / 工班撞期 / 隔天派工</div></div>
+      <div class="chev">→</div>
+      <div class="step c-contractor"><div class="who" style="color:var(--contractor)">統包 / 設計師</div><div class="what">逾期、撞期通知</div></div>
+      <div class="chev">→</div>
+      <div class="step c-crew"><div class="who" style="color:var(--crew)">工班</div><div class="what">隔天有派工的提醒</div></div>
+    </div>
+    <div class="branch">↳ 未綁定 Line 的人只計入預覽、不會實際發送；系統不會越過護欄直接打擾業主。</div>
+  </div>
+  </details>
+
+  <details class="sec">
+  <summary>各角色：你會收到 / 你能傳<span class="hint">點開查看</span></summary>
+  <div class="sum">
+    <div class="card client"><h4>🏠 業主</h4><ul>
+      <li><b>會收到：</b>里程碑完成通知、變更單通知、設計師的回覆</li>
+      <li><b>能傳：</b>向設計師提問（照片＋文字）</li>
+      <li class="g">不會被工班直接聯繫</li></ul></div>
+    <div class="card designer"><h4>✏️ 設計師</h4><ul>
+      <li><b>會收到：</b>業主提問、每日提醒、撞期通知</li>
+      <li><b>能傳：</b>回覆業主提問</li></ul></div>
+    <div class="card contractor"><h4>🧰 統包</h4><ul>
+      <li><b>會收到：</b>工班進度回報、每日提醒、撞期通知</li>
+      <li><b>能傳：</b>對工班派工、退回、缺失；審查回報</li></ul></div>
+    <div class="card crew"><h4>👷 工班</h4><ul>
+      <li><b>會收到：</b>派工、退回原因、缺失、隔天提醒</li>
+      <li><b>能傳：</b>向統包回報進度（照片）</li>
+      <li class="g">不能直接傳給業主</li></ul></div>
+  </div>
+  </details>
+
+  <footer>
+    本頁依系統訊息政策（<code>comms_policy</code> 調度器）整理，與實際傳遞行為一致。<br>
+    Design Trust · 2026
+  </footer>
+
+</div>
+</body>
+</html>

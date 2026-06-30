@@ -12,6 +12,8 @@ from app.models.staff import StaffMember, StaffRole
 from app.services import dashboard as dash
 from app.services import line_push
 from app.services import reminders as rem
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -49,7 +51,7 @@ async def notify_conflicts(db: AsyncSession = Depends(get_db)):
     # 優先統包,沒有統包綁定時退而通知所有已綁 Line 的內部成員
     targets = [s for s in staff if s.role == StaffRole.contractor] or staff
     for s in targets:
-        await line_push.push_text(s.line_user_id, msg)
+        await dispatch(Role.system, Role.contractor, MessageType.schedule_conflict, [line_push.text_msg(msg)], to=s.line_user_id)
     return {"conflicts": len(conflicts), "notified": len(targets)}
 
 

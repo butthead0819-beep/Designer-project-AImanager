@@ -18,6 +18,8 @@ from app.models.project import Project
 from app.models.punch_item import PunchItem, PunchStatus
 from app.schemas.punch_item import PunchItemCreate, PunchItemOut, PunchItemUpdate
 from app.services import line_push
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 router = APIRouter(
     prefix="/api/projects/{project_id}/punch-items",
@@ -32,9 +34,10 @@ async def _notify_crew(db: AsyncSession, item: PunchItem, project: Project) -> N
     crew = await db.get(Crew, item.crew_id)
     if crew and crew.line_user_id:
         loc = f"（{item.location}）" if item.location else ""
-        await line_push.push_text(
-            crew.line_user_id,
-            f"🔧 {project.name} 有一項待改善缺失{loc}:{item.title}\n請改善後在現場拍照回報。",
+        await dispatch(
+            Role.system, Role.crew, MessageType.punch_notice,
+            [line_push.text_msg(f"🔧 {project.name} 有一項待改善缺失{loc}:{item.title}\n請改善後在現場拍照回報。")],
+            to=crew.line_user_id,
         )
 
 

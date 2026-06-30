@@ -18,6 +18,8 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember
 from app.services import line_push, r2_client
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 logger = logging.getLogger("crew_handler")
 
@@ -164,7 +166,9 @@ async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, 
         },
     }
     for s in staff:
-        await line_push.push_messages(s.line_user_id, [flex])
+        # Map all active staff to Role.contractor so the crew->contractor lane delivers to
+        # both contractor and designer recipients (crew->designer is default-deny in policy).
+        await dispatch(Role.crew, Role.contractor, MessageType.progress_report, [flex], to=s.line_user_id)
 
 
 async def _finalize_report(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, caption: str) -> None:

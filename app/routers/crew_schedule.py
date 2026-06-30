@@ -12,6 +12,8 @@ from app.models.crew import Crew
 from app.models.project import CrewAssignment, Project
 from app.models.staff import StaffMember, StaffRole
 from app.services import line_push
+from app.services.comms_dispatch import dispatch
+from app.services.comms_policy import MessageType, Role
 
 router = APIRouter(prefix="/api", tags=["schedule"])
 
@@ -79,7 +81,7 @@ async def _notify_contractors_conflict(db: AsyncSession, a: CrewAssignment, conf
         )
     ).scalars().all()
     for s in (x for x in staff if x.role == StaffRole.contractor) or staff:
-        await line_push.push_text(s.line_user_id, msg)
+        await dispatch(Role.system, Role.contractor, MessageType.schedule_conflict, [line_push.text_msg(msg)], to=s.line_user_id)
 
 
 @router.get("/crews")

@@ -29,7 +29,8 @@
   /* collapsible sections (native <details>, no JS) */
   details.sec{margin-top:40px;border-bottom:2px solid var(--line)}
   details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
-    font-size:20px;font-weight:700;color:var(--ink);padding-bottom:8px;user-select:none}
+    font-size:20px;font-weight:700;color:var(--ink);min-height:44px;padding:6px 0 8px;user-select:none}
+  details.sec>summary:focus-visible{outline:2px solid var(--client);outline-offset:3px;border-radius:6px}
   details.sec>summary::-webkit-details-marker{display:none}
   details.sec>summary::before{content:"▸";color:var(--muted);font-size:14px;transition:transform .15s ease}
   details.sec[open]>summary::before{transform:rotate(90deg)}

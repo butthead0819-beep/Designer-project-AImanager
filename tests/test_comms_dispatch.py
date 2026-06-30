@@ -16,7 +16,7 @@ from app.services.comms_policy import MessageType, Role
 # ---------------------------------------------------------------------------
 
 def _make_recorder(monkeypatch):
-    """Return (calls_list, async_recorder) and patch line_push.push_messages."""
+    """Return calls_list and patch line_push.push_messages."""
     calls = []
 
     async def _recorder(to, messages):
@@ -56,7 +56,8 @@ async def test_blocked_message_does_not_send(monkeypatch):
     assert len(calls) == 0
 
 
-async def test_requires_review_message_queues(monkeypatch):
+async def test_system_to_client_milestone_notice_sends(monkeypatch):
+    """system->client milestone_notice is now plain-allowed and reaches line_push."""
     calls = _make_recorder(monkeypatch)
 
     res = await dispatch(
@@ -64,5 +65,6 @@ async def test_requires_review_message_queues(monkeypatch):
         [{"type": "text", "text": "milestone hit"}], to="U1"
     )
 
-    assert res.status == DispatchStatus.queued
-    assert len(calls) == 0
+    assert res.status == DispatchStatus.sent
+    assert len(calls) == 1
+    assert calls[0]["to"] == "U1"

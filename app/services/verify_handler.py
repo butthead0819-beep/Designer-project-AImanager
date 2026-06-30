@@ -22,7 +22,7 @@ logger = logging.getLogger("verify_handler")
 
 
 async def _notify_owner(db: AsyncSession, project: Project, text: str) -> None:
-    """推播業主(只有這裡會做)。milestone_notice requires_review=True → dispatch queues, no push."""
+    """推播業主(只有這裡會做)。system→client milestone_notice is allowed — actually pushes."""
     client = await db.get(Client, project.client_id)
     if client and client.line_user_id:
         await dispatch(
@@ -67,7 +67,7 @@ async def handle_verify_postback(
                 milestone.notified_at = datetime.now(timezone.utc)
         await db.commit()
 
-        # ★ 唯一推播業主的出口 (milestone_notice requires_review → queued, not sent to Line)
+        # ★ 唯一推播業主的出口 — system→client milestone_notice is allowed and sends
         if project:
             verb = "完成" if report.mark_completed else "有新進度"
             await _notify_owner(

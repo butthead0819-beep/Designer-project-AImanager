@@ -1,8 +1,7 @@
 """Pure, declarative communication policy layer for Design Trust.
 
-Defines which role-to-role message flows are allowed and which require
-contractor review before release.  No I/O, no DB, no network — pure dict
-lookup.  Step 3 wires this into the comms dispatcher.
+Defines which role-to-role message flows are allowed and which are blocked.
+No I/O, no DB, no network — pure dict lookup.
 """
 
 import enum
@@ -33,36 +32,35 @@ class Role(str, enum.Enum):
 @dataclass(frozen=True)
 class PolicyDecision:
     allowed: bool
-    requires_review: bool
 
 
-_DENY = PolicyDecision(allowed=False, requires_review=False)
+_DENY = PolicyDecision(allowed=False)
 
 # Declarative policy matrix.  Combinations absent from this table are
 # default-deny (including all crew->client flows, which is the guardrail).
 _POLICY: dict[tuple[Role, Role, MessageType], PolicyDecision] = {
     # crew -> contractor: progress report for contractor verification
-    (Role.crew, Role.contractor, MessageType.progress_report): PolicyDecision(allowed=True, requires_review=False),
+    (Role.crew, Role.contractor, MessageType.progress_report): PolicyDecision(allowed=True),
 
     # contractor -> crew: dispatch / reject / punch
-    (Role.contractor, Role.crew, MessageType.dispatch_order): PolicyDecision(allowed=True, requires_review=False),
-    (Role.contractor, Role.crew, MessageType.reject_notice):   PolicyDecision(allowed=True, requires_review=False),
-    (Role.contractor, Role.crew, MessageType.punch_notice):    PolicyDecision(allowed=True, requires_review=False),
+    (Role.contractor, Role.crew, MessageType.dispatch_order): PolicyDecision(allowed=True),
+    (Role.contractor, Role.crew, MessageType.reject_notice):   PolicyDecision(allowed=True),
+    (Role.contractor, Role.crew, MessageType.punch_notice):    PolicyDecision(allowed=True),
 
     # owner <-> designer Q&A
-    (Role.client, Role.designer, MessageType.owner_question):  PolicyDecision(allowed=True, requires_review=False),
-    (Role.designer, Role.client, MessageType.designer_answer): PolicyDecision(allowed=True, requires_review=False),
+    (Role.client, Role.designer, MessageType.owner_question):  PolicyDecision(allowed=True),
+    (Role.designer, Role.client, MessageType.designer_answer): PolicyDecision(allowed=True),
 
     # system -> staff reminders / conflict notices
-    (Role.system, Role.contractor, MessageType.reminder):         PolicyDecision(allowed=True, requires_review=False),
-    (Role.system, Role.designer,   MessageType.reminder):         PolicyDecision(allowed=True, requires_review=False),
-    (Role.system, Role.crew,       MessageType.reminder):         PolicyDecision(allowed=True, requires_review=False),
-    (Role.system, Role.contractor, MessageType.schedule_conflict): PolicyDecision(allowed=True, requires_review=False),
-    (Role.system, Role.designer,   MessageType.schedule_conflict): PolicyDecision(allowed=True, requires_review=False),
+    (Role.system, Role.contractor, MessageType.reminder):         PolicyDecision(allowed=True),
+    (Role.system, Role.designer,   MessageType.reminder):         PolicyDecision(allowed=True),
+    (Role.system, Role.crew,       MessageType.reminder):         PolicyDecision(allowed=True),
+    (Role.system, Role.contractor, MessageType.schedule_conflict): PolicyDecision(allowed=True),
+    (Role.system, Role.designer,   MessageType.schedule_conflict): PolicyDecision(allowed=True),
 
-    # system -> client: crew-report downstream effects; contractor must approve before release
-    (Role.system, Role.client, MessageType.milestone_notice):     PolicyDecision(allowed=True, requires_review=True),
-    (Role.system, Role.client, MessageType.change_order_notice):  PolicyDecision(allowed=True, requires_review=True),
+    # system -> client: crew-report downstream notifications (allowed — sends directly)
+    (Role.system, Role.client, MessageType.milestone_notice):     PolicyDecision(allowed=True),
+    (Role.system, Role.client, MessageType.change_order_notice):  PolicyDecision(allowed=True),
 }
 
 

@@ -1,8 +1,8 @@
-"""Central communications dispatcher — the single transport chokepoint (Step 2).
+"""Central communications dispatcher — the single transport chokepoint.
 
 Consults comms_policy for every outbound message and either calls line_push
-(allowed, no review) or short-circuits with blocked/queued.  No caller is
-migrated in this step; Step 3 wires existing handlers through here.
+(allowed) or short-circuits with blocked. Status in {sent, blocked};
+only blocked never touches line_push.
 """
 
 import enum
@@ -15,7 +15,6 @@ from app.services.comms_policy import MessageType, Role, policy_decision
 class DispatchStatus(str, enum.Enum):
     sent = "sent"
     blocked = "blocked"
-    queued = "queued"
 
 
 @dataclass(frozen=True)
@@ -34,16 +33,13 @@ async def dispatch(
 ) -> DispatchResult:
     """Route an outbound message through policy then transport.
 
-    Returns DispatchResult with status in {sent, blocked, queued}.
-    blocked and queued paths never touch line_push.
+    Returns DispatchResult with status in {sent, blocked}.
+    blocked never touches line_push.
     """
     decision = policy_decision(sender, recipient, message_type)
 
     if not decision.allowed:
         return DispatchResult(DispatchStatus.blocked)
-
-    if decision.requires_review:
-        return DispatchResult(DispatchStatus.queued)
 
     await line_push.push_messages(to, payload)
     return DispatchResult(DispatchStatus.sent)

@@ -1,6 +1,8 @@
 """Tests for /api/crew-reports: list + approve + reject + reviewer-fallback.
 
-Async tests (asyncio_mode=auto, session-scoped event loop from conftest.py).
+Async tests (asyncio_mode=auto, function-scoped event loops per test).
+_seed() disposes the engine pool first to discard zombie asyncpg connections
+from the previous test's now-closed loop (same pattern as test_verify_handler.py).
 line_push.push_messages is monkeypatched so no real Line calls are made.
 Unique line IDs avoid clashing with test_crew_flow / test_verify_handler constants.
 """
@@ -50,10 +52,12 @@ async def _cleanup() -> None:
         if "staff_id" in _ids:
             await db.execute(delete(StaffMember).where(StaffMember.id == _ids["staff_id"]))
         await db.commit()
+    await engine.dispose()
     _ids.clear()
 
 
 async def _seed() -> None:
+    await engine.dispose()
     async with AsyncSessionLocal() as db:
         client = Client(name="CR Test Client", line_user_id=_CLIENT_LINE_ID)
         db.add(client)

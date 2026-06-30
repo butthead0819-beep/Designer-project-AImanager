@@ -39,6 +39,11 @@ class Settings(BaseSettings):
     supabase_jwt_secret: str = ""  # 保留(目前改用 REST 驗證,不需此值)
     supabase_anon_key: str = ""    # publishable / anon key，後端驗 token 當 apikey 用
 
+    # --- RBAC ---
+    # False(預設)保留 demo passthrough；True 且 staff 未對應帳號時回 403。
+    # 上線前先用 scripts/seed_staff_emails.py 對齊 email，再將此開關打開。
+    rbac_enforce: bool = False
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

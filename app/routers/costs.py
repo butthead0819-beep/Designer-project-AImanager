@@ -1,7 +1,7 @@
 """成本 / 變更單 / 請款收款 — /api/projects/{id}/costs。
 
-整個 router 需登入(require_user)。財務性異動(建立/送出變更單、建立/更新請款)
-再加 require_role(contractor) 角色閘門:設計師(designer)看得到、改不了。
+整個 router 需登入(require_user)且需 contractor 角色(require_role)。
+讀取與異動皆受此 router 層級閘門保護；設計師(designer)無法存取任何財務端點。
 demo / 未對應 staff 的帳號一律放行(回溯相容,見 auth.require_role)。
 """
 import uuid
@@ -35,10 +35,8 @@ from app.services import push_notify
 router = APIRouter(
     prefix="/api/projects/{project_id}/costs",
     tags=["costs"],
-    dependencies=[Depends(require_user)],
+    dependencies=[Depends(require_user), Depends(require_role(StaffRole.contractor))],
 )
-# 財務異動角色閘門（設計師唯讀）
-_finance = [Depends(require_role(StaffRole.contractor))]
 
 
 # --- Cost items ---
@@ -49,7 +47,7 @@ async def list_cost_items(project_id: uuid.UUID, db: AsyncSession = Depends(get_
 
 
 @router.post(
-    "/items", response_model=CostItemOut, status_code=status.HTTP_201_CREATED, dependencies=_finance
+    "/items", response_model=CostItemOut, status_code=status.HTTP_201_CREATED
 )
 async def create_cost_item(
     project_id: uuid.UUID, payload: CostItemCreate, db: AsyncSession = Depends(get_db)
@@ -72,7 +70,6 @@ async def list_change_orders(project_id: uuid.UUID, db: AsyncSession = Depends(g
     "/change-orders",
     response_model=ChangeOrderOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=_finance,
 )
 async def create_change_order(
     project_id: uuid.UUID, payload: ChangeOrderCreate, db: AsyncSession = Depends(get_db)
@@ -85,7 +82,7 @@ async def create_change_order(
     return order
 
 
-@router.post("/change-orders/{order_id}/send", response_model=ChangeOrderOut, dependencies=_finance)
+@router.post("/change-orders/{order_id}/send", response_model=ChangeOrderOut)
 async def send_change_order(
     project_id: uuid.UUID, order_id: uuid.UUID, db: AsyncSession = Depends(get_db)
 ):
@@ -100,7 +97,7 @@ async def send_change_order(
 
 
 @router.post(
-    "/change-orders/{order_id}/approve", response_model=ChangeOrderOut, dependencies=_finance
+    "/change-orders/{order_id}/approve", response_model=ChangeOrderOut
 )
 async def approve_change_order(
     project_id: uuid.UUID, order_id: uuid.UUID, db: AsyncSession = Depends(get_db)
@@ -138,7 +135,7 @@ async def list_payments(project_id: uuid.UUID, db: AsyncSession = Depends(get_db
 
 
 @router.post(
-    "/payments", response_model=PaymentOut, status_code=status.HTTP_201_CREATED, dependencies=_finance
+    "/payments", response_model=PaymentOut, status_code=status.HTTP_201_CREATED
 )
 async def create_payment(
     project_id: uuid.UUID, payload: PaymentCreate, db: AsyncSession = Depends(get_db)
@@ -150,7 +147,7 @@ async def create_payment(
     return payment
 
 
-@router.patch("/payments/{payment_id}", response_model=PaymentOut, dependencies=_finance)
+@router.patch("/payments/{payment_id}", response_model=PaymentOut)
 async def update_payment(
     project_id: uuid.UUID,
     payment_id: uuid.UUID,
@@ -175,7 +172,7 @@ async def update_payment(
 
 
 @router.delete(
-    "/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=_finance
+    "/payments/{payment_id}", status_code=status.HTTP_204_NO_CONTENT
 )
 async def delete_payment(
     project_id: uuid.UUID, payment_id: uuid.UUID, db: AsyncSession = Depends(get_db)

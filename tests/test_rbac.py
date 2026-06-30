@@ -208,3 +208,101 @@ async def test_costs_finance_rbac_enforce(monkeypatch):
             await db.execute(delete(Client).where(Client.id == ids["client_id"]))
             await db.commit()
         await engine.dispose()
+
+
+# ---------------------------------------------------------------------------
+# Finance READ gate — designer is now blocked even on GETs
+# ---------------------------------------------------------------------------
+
+async def test_costs_finance_read_rbac(monkeypatch):
+    """With rbac_enforce=True: designer→403, contractor→200 on GET /costs/change-orders."""
+    monkeypatch.setattr(settings, "rbac_enforce", True)
+
+    await engine.dispose()
+    ids: dict = {}
+    async with AsyncSessionLocal() as db:
+        client = Client(name="Read RBAC Client")
+        db.add(client)
+        await db.flush()
+        project = Project(client_id=client.id, name="Read RBAC Project")
+        db.add(project)
+        await db.commit()
+        ids["client_id"] = client.id
+        ids["project_id"] = project.id
+
+    designer = StaffMember(name="Read Designer", role=StaffRole.designer)
+    contractor = StaffMember(name="Read Contractor", role=StaffRole.contractor)
+
+    try:
+        # designer cannot read finance
+        app.dependency_overrides[require_user] = lambda: None
+        app.dependency_overrides[current_staff] = lambda: designer
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            resp_a = await c.get(
+                f"/api/projects/{ids['project_id']}/costs/change-orders"
+            )
+        assert resp_a.status_code == 403, (
+            f"designer should get 403, got {resp_a.status_code}: {resp_a.text}"
+        )
+
+        # contractor can read finance
+        app.dependency_overrides[current_staff] = lambda: contractor
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            resp_b = await c.get(
+                f"/api/projects/{ids['project_id']}/costs/change-orders"
+            )
+        assert resp_b.status_code == 200, (
+            f"contractor should get 200, got {resp_b.status_code}: {resp_b.text}"
+        )
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+        app.dependency_overrides.pop(current_staff, None)
+        await engine.dispose()
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(Project).where(Project.id == ids["project_id"]))
+            await db.execute(delete(Client).where(Client.id == ids["client_id"]))
+            await db.commit()
+        await engine.dispose()
+
+
+async def test_costs_finance_demo_safety(monkeypatch):
+    """Demo safety: rbac_enforce=False + current_staff=None → finance GET passes through."""
+    monkeypatch.setattr(settings, "rbac_enforce", False)
+
+    await engine.dispose()
+    ids: dict = {}
+    async with AsyncSessionLocal() as db:
+        client = Client(name="Demo Safety Client")
+        db.add(client)
+        await db.flush()
+        project = Project(client_id=client.id, name="Demo Safety Project")
+        db.add(project)
+        await db.commit()
+        ids["client_id"] = client.id
+        ids["project_id"] = project.id
+
+    try:
+        app.dependency_overrides[require_user] = lambda: None
+        app.dependency_overrides[current_staff] = lambda: None
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            resp = await c.get(
+                f"/api/projects/{ids['project_id']}/costs/change-orders"
+            )
+        assert resp.status_code == 200, (
+            f"demo (unaligned) should get 200, got {resp.status_code}: {resp.text}"
+        )
+    finally:
+        app.dependency_overrides.pop(require_user, None)
+        app.dependency_overrides.pop(current_staff, None)
+        await engine.dispose()
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(Project).where(Project.id == ids["project_id"]))
+            await db.execute(delete(Client).where(Client.id == ids["client_id"]))
+            await db.commit()
+        await engine.dispose()

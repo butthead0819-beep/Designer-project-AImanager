@@ -17,6 +17,7 @@ from app.routers import (
     cases,
     clients,
     costs,
+    crew_reports,
     crew_schedule,
     dashboard,
     line_webhook,
@@ -76,6 +77,7 @@ _auth = [Depends(require_user)]
 app.include_router(cases.router)
 app.include_router(me.router)
 app.include_router(dashboard.router, dependencies=_auth)
+app.include_router(crew_reports.router, dependencies=_auth)
 app.include_router(crew_schedule.router, dependencies=_auth)
 app.include_router(clients.router)
 app.include_router(projects.router)

@@ -37,16 +37,37 @@ def _safe_fallback(message_type: "MessageType | str") -> str:
     return _SAFE_FALLBACKS.get(key, _SAFE_FALLBACK_DEFAULT)
 
 
-async def _sanitize_text(text: str, message_type: "MessageType | str") -> str:
-    """Sanitize a single text string with retry-once; returns safe generic fallback on failure."""
+async def sanitize_owner_payload(
+    payload: list[dict],
+    message_type: "MessageType | str" = "",
+    *,
+    fallback_to_original: bool = False,
+) -> list[dict]:
+    """Sanitize each TEXT message in a Line payload into company voice.
+
+    Honors settings.sanitize_owner_messages (off → return payload unchanged).
+    Retries llm_client.sanitize_for_owner once on failure; on repeated failure
+    returns the original text when fallback_to_original is True, or a safe
+    generic notice when False. Non-text messages pass through unchanged.
+    """
+    if not settings.sanitize_owner_messages:
+        return payload
     mt_str = message_type.value if isinstance(message_type, MessageType) else str(message_type)
-    try:
-        return await llm_client.sanitize_for_owner(text, mt_str)
-    except Exception:
-        try:
-            return await llm_client.sanitize_for_owner(text, mt_str)
-        except Exception:
-            return _safe_fallback(message_type)
+    result: list[dict] = []
+    for msg in payload:
+        if msg.get("type") == "text":
+            text = msg["text"]
+            try:
+                new_text = await llm_client.sanitize_for_owner(text, mt_str)
+            except Exception:
+                try:
+                    new_text = await llm_client.sanitize_for_owner(text, mt_str)
+                except Exception:
+                    new_text = text if fallback_to_original else _safe_fallback(message_type)
+            result.append({**msg, "text": new_text})
+        else:
+            result.append(msg)
+    return result
 
 
 async def dispatch(
@@ -67,15 +88,8 @@ async def dispatch(
     if not decision.allowed:
         return DispatchResult(DispatchStatus.blocked)
 
-    if settings.sanitize_owner_messages and Role(recipient) == Role.client:
-        sanitized: list[dict] = []
-        for msg in payload:
-            if msg.get("type") == "text":
-                new_text = await _sanitize_text(msg["text"], message_type)
-                sanitized.append({**msg, "text": new_text})
-            else:
-                sanitized.append(msg)
-        payload = sanitized
+    if Role(recipient) == Role.client:
+        payload = await sanitize_owner_payload(payload, message_type)
 
     await line_push.push_messages(to, payload)
     return DispatchResult(DispatchStatus.sent)

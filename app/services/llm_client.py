@@ -78,6 +78,36 @@ async def parse_intent(text: str, projects_json: list | dict) -> dict:
     return data
 
 
+_SANITIZE_SYSTEM = (
+    "你是室內設計公司「設計誠信」的文案審校助手。"
+    "請將以下訊息改寫成符合公司語氣的繁體中文：實際（concrete）、專業（professional）、誠信（honest）。"
+    "規則：\n"
+    "1. 禁止捏造或更改任何事實資訊（日期、金額、數字、人名、地點）。\n"
+    "2. 保留所有具體細節，只調整措辭與語氣。\n"
+    "3. 輸出只需改寫後的訊息，不需前言或說明。"
+)
+
+
+async def sanitize_for_owner(text: str, message_type: str = "") -> str:
+    """Rewrite text into company voice (實際/專業/誠信) for owner-facing messages.
+
+    No-op (returns original text) when gemini_api_key is empty.
+    Empty model output falls back to original text so no message is silently dropped.
+    """
+    if not settings.gemini_api_key:
+        return text
+
+    resp = await _get_client().aio.models.generate_content(
+        model=settings.gemini_model,
+        contents=text,
+        config=types.GenerateContentConfig(
+            system_instruction=_SANITIZE_SYSTEM,
+            temperature=0,
+        ),
+    )
+    return (resp.text or "").strip() or text
+
+
 async def generate_reply(intent: dict, data: dict) -> str:
     """根據意圖與查得資料，生成繁體中文、台灣口語語氣的回覆。"""
     system = (

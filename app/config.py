@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     # 上線前先用 scripts/seed_staff_emails.py 對齊 email，再將此開關打開。
     rbac_enforce: bool = False
 
+    # --- Owner message sanitizer ---
+    # Rewrite outbound owner text through Gemini company-voice prompt (實際/專業/誠信).
+    # Set SANITIZE_OWNER_MESSAGES=false for crew E2E tests or when Gemini key is absent.
+    sanitize_owner_messages: bool = True
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

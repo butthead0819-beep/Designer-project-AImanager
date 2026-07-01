@@ -78,6 +78,41 @@ async def parse_intent(text: str, projects_json: list | dict) -> dict:
     return data
 
 
+_SANITIZE_SYSTEM = (
+    "你是室內設計公司「設計誠信」對業主說話的口。把訊息改寫成給業主看的繁體中文,"
+    "體現公司三個核心語氣：\n"
+    "・實際：站在業主立場,把選擇講成「費用 vs 成果」的取捨——這樣做花多少、得到什麼、"
+    "不這樣做會怎樣,讓業主好做決定。\n"
+    "・專業：技術白話文。用最簡單的方式解釋,不用行話術語;真要提專有名詞就順帶一句人話解釋。\n"
+    "・誠信：這是公司的招牌,也是底線。只講事實,不誇大、不亂承諾、不隱瞞壞消息;有風險或不確定就照實說。\n"
+    "\n硬規則：\n"
+    "1. 不得捏造或更改任何事實(日期、金額、數字、人名、地點、階段);沒有的資訊不要補。\n"
+    "2. 精簡,通常 1–3 句;口氣穩重有禮,像認真的師傅,不是客服罐頭。\n"
+    "3. 不要行銷腔與浮誇形容詞(如「最高標準」「完美」),不要自我標榜(不要自誇專業或誠信),少用表情符號。\n"
+    "4. 只輸出改寫後的訊息本文,不要任何前言、說明或引號。"
+)
+
+
+async def sanitize_for_owner(text: str, message_type: str = "") -> str:
+    """Rewrite text into company voice (實際/專業/誠信) for owner-facing messages.
+
+    No-op (returns original text) when gemini_api_key is empty.
+    Empty model output falls back to original text so no message is silently dropped.
+    """
+    if not settings.gemini_api_key:
+        return text
+
+    resp = await _get_client().aio.models.generate_content(
+        model=settings.gemini_model,
+        contents=text,
+        config=types.GenerateContentConfig(
+            system_instruction=_SANITIZE_SYSTEM,
+            temperature=0,
+        ),
+    )
+    return (resp.text or "").strip() or text
+
+
 async def generate_reply(intent: dict, data: dict) -> str:
     """根據意圖與查得資料，生成繁體中文、台灣口語語氣的回覆。"""
     system = (

@@ -99,6 +99,7 @@ async def test_bind_success():
 
 async def test_wrong_code_returns_none():
     """try_owner_bind returns None when no project has the given code."""
+    await engine.dispose()
     async with AsyncSessionLocal() as db:
         result = await owner_binding.try_owner_bind(db, _OWNER_B, "XXXXXX")
         assert result is None
@@ -146,7 +147,7 @@ async def test_attach_second_project():
             client_b = Client(name="OB Test Client B Placeholder")
             db.add(client_b)
             await db.flush()
-            proj_b = Project(client_id=client_b.id, name="OB Attach Project B", owner_binding_code="ATACH1")
+            proj_b = Project(client_id=client_b.id, name="OB Attach Project B", owner_binding_code="ATACHA")
             db.add(proj_b)
             await db.commit()
             cid_a = client_a.id
@@ -154,7 +155,7 @@ async def test_attach_second_project():
 
         async with AsyncSessionLocal() as db:
             cli_a = await db.get(Client, cid_a)
-            result = await owner_binding.handle_owner_text(db, cli_a, _OWNER_A, "ATACH1")
+            result = await owner_binding.handle_owner_text(db, cli_a, _OWNER_A, "ATACHA")
             assert result is not None
             # Reply must list projects
             combined = " ".join(m.get("text", "") for m in result)

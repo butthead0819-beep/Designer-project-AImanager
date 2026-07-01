@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from app.database import AsyncSessionLocal, engine
 from app.models.client import Client
 from app.models.project import Project, ProjectStatus
+from app.config import settings
 from app.services import line_push, owner_binding
 from app.services.comms_dispatch import dispatch
 
@@ -230,6 +231,7 @@ async def test_unbind_cancel():
 
 async def test_completion_farewell_sent_when_last_project(monkeypatch):
     """Farewell dispatch is called when the completed project is the client's only project."""
+    monkeypatch.setattr(settings, "sanitize_owner_messages", False)
     await _cleanup()
     push_calls = []
 
@@ -265,6 +267,7 @@ async def test_completion_farewell_sent_when_last_project(monkeypatch):
 
 async def test_completion_farewell_not_sent_when_other_active_project(monkeypatch):
     """Farewell is NOT sent when client still has another non-completed project."""
+    monkeypatch.setattr(settings, "sanitize_owner_messages", False)
     await _cleanup()
     push_calls = []
 

@@ -39,6 +39,7 @@ class Project(UUIDPrimaryKey, Timestamps, Base):
     status: Mapped[ProjectStatus] = mapped_column(
         Enum(ProjectStatus, name="project_status"), default=ProjectStatus.planning
     )
+    owner_binding_code: Mapped[str | None] = mapped_column(String(12), nullable=True, index=True)
 
     client = relationship("Client", back_populates="projects")
     milestones: Mapped[list["Milestone"]] = relationship(

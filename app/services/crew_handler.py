@@ -17,7 +17,7 @@ from app.models.crew import BindingStatus, Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember
-from app.services import line_push, r2_client
+from app.services import line_push, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
 
@@ -56,6 +56,9 @@ async def try_bind(db: AsyncSession, line_user_id: str, text: str) -> list[dict]
         )
     ).scalar_one_or_none()
     if not crew:
+        owner_reply = await owner_binding.try_owner_bind(db, line_user_id, code)
+        if owner_reply is not None:
+            return owner_reply
         return [line_push.text_msg("請向統包索取綁定碼後輸入(例如 ABC123),或確認您的帳號已登記。")]
     crew.line_user_id = line_user_id
     crew.binding_status = BindingStatus.active

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, owner_qa, verify_handler
+from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, owner_binding, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
@@ -61,6 +61,9 @@ async def _route_message(db, kind, actor, event) -> list[dict]:
 
     if kind == "client":
         # 業主有待補問題(剛傳過照片)→ 當作提問轉設計師;否則走一般 Q&A
+        lifecycle = await owner_binding.handle_owner_text(db, actor, line_user_id, text)
+        if lifecycle is not None:
+            return lifecycle
         qa = await owner_qa.handle_owner_text(db, line_user_id, text)
         if qa is not None:
             return qa

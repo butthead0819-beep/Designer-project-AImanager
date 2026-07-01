@@ -6,7 +6,7 @@ asyncio_mode=auto (pyproject.toml) — no decorator needed on async test fns.
 
 import pytest
 
-from app.database import AsyncSessionLocal
+from app.database import AsyncSessionLocal, engine
 from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
 from app.services.comms_dispatch import DispatchStatus, dispatch
@@ -18,6 +18,7 @@ _TEST_REF = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 
 async def _cleanup() -> None:
+    await engine.dispose()
     async with AsyncSessionLocal() as db:
         await pop_pending(db, _TEST_USER, _TEST_KIND)
 

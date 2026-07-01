@@ -5,9 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth import require_user
 from app.database import get_db
-from app.models.project import DEFAULT_MILESTONES, Milestone, Project
+from app.models.project import DEFAULT_MILESTONES, Milestone, Project, ProjectStatus
 from app.schemas.project import ProjectCreate, ProjectOut, ProjectUpdate
+from app.services import owner_binding
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -48,11 +50,23 @@ async def update_project(
     project = await db.get(Project, project_id)
     if not project:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    prev_status = project.status
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(project, field, value)
     await db.commit()
     await db.refresh(project)
+    if prev_status != ProjectStatus.completed and project.status == ProjectStatus.completed:
+        await owner_binding.send_completion_farewell(db, project)
     return project
+
+
+@router.post("/{project_id}/owner-binding-code", dependencies=[Depends(require_user)])
+async def generate_owner_binding_code(project_id: uuid.UUID, db: AsyncSession = Depends(get_db)):
+    project = await db.get(Project, project_id)
+    if not project:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Project not found")
+    code = await owner_binding.generate_code(db, project)
+    return {"owner_binding_code": code}
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

@@ -104,7 +104,9 @@ export default function DashboardPage() {
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="進行中案場" value={data.summary.active} />
         <Stat label="有逾期的案" value={data.summary.overdue_projects} alert />
-        <Stat label="待驗證回報" value={data.summary.pending_reports} alert />
+        <a href="/admin/review" className="block transition hover:opacity-80" title="前往驗證佇列">
+          <Stat label="待驗證回報" value={data.summary.pending_reports} alert />
+        </a>
         <Stat label="工班撞期" value={data.summary.conflicts} alert />
       </div>
 

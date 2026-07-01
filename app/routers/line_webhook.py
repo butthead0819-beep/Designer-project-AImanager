@@ -20,11 +20,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import crew_handler, identity, line_handler, line_push, owner_qa, verify_handler
+from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
 router = APIRouter(prefix="/webhook", tags=["line"])
+
+
+async def _sanitize_reply(kind: str, messages: list[dict]) -> list[dict]:
+    if kind == "client":
+        return await comms_dispatch.sanitize_owner_payload(messages, fallback_to_original=True)
+    return messages
 
 
 def _verify_signature(body: bytes, signature: str | None) -> bool:
@@ -123,6 +129,7 @@ async def line_webhook(
             logger.exception("webhook handler failed")
             messages = [text_msg("不好意思,系統忙線中,請稍後再試 🙏")]
         if messages:
+            messages = await _sanitize_reply(kind, messages)
             await line_push.reply_messages(event.get("replyToken"), messages)
 
     return {"ok": True}

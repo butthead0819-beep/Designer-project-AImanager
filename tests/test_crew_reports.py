@@ -9,7 +9,7 @@ Unique line IDs avoid clashing with test_crew_flow / test_verify_handler constan
 
 import pytest
 import httpx
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from app.auth import require_user
 from app.database import AsyncSessionLocal, engine
@@ -18,8 +18,9 @@ from app.models.client import Client
 from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
+from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
-from app.services import line_push
+from app.services import crew_handler, line_push
 
 _CLIENT_LINE_ID = "U_crtest_client_002"
 _CREW_LINE_ID   = "U_crtest_crew_002"
@@ -220,3 +221,124 @@ async def test_reviewer_fallback_no_staff(monkeypatch):
         assert resp.status_code == 422
     finally:
         await _cleanup()
+
+
+# ---------- _notify_staff scoping tests ----------
+
+_NS_STAFF_A_LINE = "U_crtest_nstf_a_001"
+_NS_STAFF_B_LINE = "U_crtest_nstf_b_001"
+_NS_CREW_LINE    = "U_crtest_ncrew_001"
+_notify_ids: dict = {}
+
+
+async def _seed_notify() -> None:
+    await engine.dispose()
+    async with AsyncSessionLocal() as db:
+        client = Client(name="NS Test Client")
+        db.add(client)
+        await db.flush()
+
+        project = Project(client_id=client.id, name="NS Test Project")
+        db.add(project)
+        await db.flush()
+
+        crew = Crew(name="NS Test Crew", line_user_id=_NS_CREW_LINE)
+        db.add(crew)
+        await db.flush()
+
+        staff_a = StaffMember(name="NS Staff A", role=StaffRole.contractor, line_user_id=_NS_STAFF_A_LINE)
+        db.add(staff_a)
+        await db.flush()
+
+        staff_b = StaffMember(name="NS Staff B", role=StaffRole.contractor, line_user_id=_NS_STAFF_B_LINE)
+        db.add(staff_b)
+        await db.flush()
+
+        report = CrewReport(
+            project_id=project.id, crew_id=crew.id,
+            photos=[], status=CrewReportStatus.pending_review,
+        )
+        db.add(report)
+        await db.commit()
+
+        _notify_ids["client_id"] = client.id
+        _notify_ids["project_id"] = project.id
+        _notify_ids["crew_id"] = crew.id
+        _notify_ids["staff_a_id"] = staff_a.id
+        _notify_ids["staff_b_id"] = staff_b.id
+        _notify_ids["report_id"] = report.id
+
+
+async def _cleanup_notify() -> None:
+    await engine.dispose()
+    async with AsyncSessionLocal() as db:
+        if "report_id" in _notify_ids:
+            await db.execute(delete(CrewReport).where(CrewReport.id == _notify_ids["report_id"]))
+        if "project_id" in _notify_ids:
+            await db.execute(delete(ProjectStaff).where(ProjectStaff.project_id == _notify_ids["project_id"]))
+            await db.execute(delete(Project).where(Project.id == _notify_ids["project_id"]))
+        if "client_id" in _notify_ids:
+            await db.execute(delete(Client).where(Client.id == _notify_ids["client_id"]))
+        if "staff_a_id" in _notify_ids:
+            await db.execute(delete(StaffMember).where(StaffMember.id == _notify_ids["staff_a_id"]))
+        if "staff_b_id" in _notify_ids:
+            await db.execute(delete(StaffMember).where(StaffMember.id == _notify_ids["staff_b_id"]))
+        if "crew_id" in _notify_ids:
+            await db.execute(delete(Crew).where(Crew.id == _notify_ids["crew_id"]))
+        await db.commit()
+    await engine.dispose()
+    _notify_ids.clear()
+
+
+async def test_notify_staff_scoped_to_project(monkeypatch):
+    """_notify_staff pushes ONLY to ProjectStaff-assigned staff when the project has assignments."""
+    push_calls: list = []
+
+    async def _recorder(to, messages):
+        push_calls.append({"to": to, "messages": messages})
+
+    monkeypatch.setattr(line_push, "push_messages", _recorder)
+    await _seed_notify()
+    try:
+        async with AsyncSessionLocal() as db:
+            ps = ProjectStaff(
+                project_id=_notify_ids["project_id"],
+                staff_id=_notify_ids["staff_a_id"],
+                role=StaffRole.contractor,
+            )
+            db.add(ps)
+            await db.commit()
+
+            report = await db.get(CrewReport, _notify_ids["report_id"])
+            project = await db.get(Project, _notify_ids["project_id"])
+            the_crew = await db.get(Crew, _notify_ids["crew_id"])
+            await crew_handler._notify_staff(db, report, project, the_crew, None)
+
+        pushed_to = {c["to"] for c in push_calls}
+        assert _NS_STAFF_A_LINE in pushed_to, f"Assigned staff A not notified. pushed_to={pushed_to}"
+        assert _NS_STAFF_B_LINE not in pushed_to, f"Unassigned staff B should NOT be notified. pushed_to={pushed_to}"
+    finally:
+        await _cleanup_notify()
+
+
+async def test_notify_staff_fallback_when_no_project_staff(monkeypatch):
+    """_notify_staff falls back to all active Line-bound staff when project has no ProjectStaff rows."""
+    push_calls: list = []
+
+    async def _recorder(to, messages):
+        push_calls.append({"to": to, "messages": messages})
+
+    monkeypatch.setattr(line_push, "push_messages", _recorder)
+    await _seed_notify()
+    try:
+        async with AsyncSessionLocal() as db:
+            report = await db.get(CrewReport, _notify_ids["report_id"])
+            project = await db.get(Project, _notify_ids["project_id"])
+            the_crew = await db.get(Crew, _notify_ids["crew_id"])
+            await crew_handler._notify_staff(db, report, project, the_crew, None)
+
+        pushed_to = {c["to"] for c in push_calls}
+        assert _NS_STAFF_A_LINE in pushed_to, f"Staff A not notified in fallback. pushed_to={pushed_to}"
+        assert _NS_STAFF_B_LINE in pushed_to, f"Staff B not notified in fallback. pushed_to={pushed_to}"
+    finally:
+        await _cleanup_notify()

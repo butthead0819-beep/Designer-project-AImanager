@@ -42,10 +42,10 @@ async def apply_reject_reason(db: AsyncSession, report: CrewReport, reason: str)
     the reject-notice message, shared by the Line two-step flow and the backend API."""
     report.reject_reason = reason.strip()
     await db.commit()
-    stage = ""
+    stage = "現場回報"
     if report.milestone_id:
         m = await db.get(Milestone, report.milestone_id)
-        stage = m.name if m else ""
+        stage = m.name if m else "現場回報"
     await _notify_crew(
         db, report,
         f"您回報的「{stage}」被退回:{reason.strip()}\n請補拍/處理後重新傳照片。",

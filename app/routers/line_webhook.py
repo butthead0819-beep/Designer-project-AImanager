@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, owner_binding, owner_qa, verify_handler
+from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
@@ -81,7 +81,7 @@ async def _route_message(db, kind, actor, event) -> list[dict]:
             return answer
         if text.strip().startswith("新增工班"):
             return await crew_handler.staff_create_crew(db, text)
-        return [text_msg("內部指令:輸入「新增工班 王師傅 水電」建立工班並取得綁定碼。工班回報會推播給您驗證。")]
+        return [text_msg(onboarding.STAFF_GUIDE)]
     # unknown → 綁定碼
     return await crew_handler.try_bind(db, line_user_id, text)
 

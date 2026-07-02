@@ -93,6 +93,17 @@
   .role.contractor{border-top-color:var(--contractor)} .role.crew{border-top-color:var(--crew)}
   .role.system{border-top-color:var(--system)}
 
+  /* add-friend / QR */
+  .addbot{margin:20px 0 4px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:14px;
+    padding:18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .addbot img{width:132px;height:132px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:6px;flex:0 0 auto}
+  .addbot .tx{flex:1 1 220px;min-width:200px}
+  .addbot b{color:#047857}
+  .addbot p{margin:4px 0 0;font-size:14px;color:#065f46}
+  .addbot .btn{display:inline-block;margin-top:10px;background:#06C755;color:#fff;font-weight:700;
+    font-size:14px;padding:8px 18px;border-radius:999px;text-decoration:none}
+  .addbot .btn:hover{opacity:.9}
+
   /* guardrail callout */
   .guard{margin:20px 0;border:1px solid #fecaca;background:#fef2f2;border-radius:14px;padding:16px 18px;display:flex;gap:14px;align-items:flex-start}
   .guard .ic{font-size:26px;line-height:1}
@@ -144,6 +155,16 @@
     <div class="role contractor"><div class="ic">🧰</div><h3>統包</h3><small>contractor · 工程統籌</small></div>
     <div class="role crew"><div class="ic">👷</div><h3>工班</h3><small>crew · 現場施工</small></div>
     <div class="role system"><div class="ic">🤖</div><h3>系統</h3><small>自動通知 / 提醒</small></div>
+  </div>
+
+  <div class="addbot">
+    <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAXIAAAFyAQAAAADAX2ykAAACs0lEQVR4nO1b3Y3yMBCcXSLxmEhXwJUSOriSTnRGSqGD+BEpyKdd2wHySYnRp+NisvPgBHuELA/r/bEhj2fQ8VN0wPjz4IXxKYw/D14Yn8L48+CF8SmMPw9eGJ/C+FtYH4qoQNRciQ6QxlWgg0tjhxfOJx/8BHeLfHgBWn30O2kH+BN2Enftxr5EOa1t/mz8rPVx0UKJGoC++ysB9SX1UTXl54KNv6r18f5cBftNRvy381kCLzIesXl+9+k9ukbs16nStj7v5H+BWl8HhI+t+d934HcaIjcA2rNGzXsfA2aJpAWvnU82OJ+6SX6l7c3P+u7zIlpeU1P7Vc+fjZ+T/x6cCO2I0J734n9jfoQgsmbCd/x8sPHXYb8X8t3XMOZB0ueu5OE+xCerTb9iPmz834ivBKGWIQGzxldAPYyjEmlZfaPA3yeigqLlSQVVkUMQLeghA/pq9aty9YXIqE2tpqvS7iQ/ekihrD5ZJr8NRiyNRFptHw8ZEDG+rXT+2eDt7s8ItQwtciRzRquVDrPfsvX10euKyKrlWLVC6jP/W7S+gsmBQquu1/zv+/BrTXNjkqSIVQ0pfPzBfDLAOaQN83Gf4d6lRhJEI+bEIfCy+LlcfX2UMfnfmB8hZErmf0vXFyE1SqWrW6UDAamSZflvmfreEDolK9LtOpqz1Sff5f4kNGo+UgV/lOPgUO5I7nit888Hb4xfhUerEbP7kPNfD2r7RlRF2JpfOR82/q/en4S8qenq1We92BGvY/3X9+eCs5kBxn92feohZb0Y/a/bp0jL1nMevHI+fZ/38RD4KDd1Or2T5e18v1B9q/jUa1ZO7l81CHsxyU073x2qwXdNb/Zb/Pkv4oas/095PPWtrX5VqL5k/+8uSi82/ix4fvgfGH8evDA+hfHnwQvjUxh/HqWvzw+cawJ2aORaCAAAAABJRU5ErkJggg==" alt="DogWeRoam Line 加好友 QR code">
+    <div class="tx">
+      <b>第一步：加入 Design Trust 機器人好友</b>
+      <p>用 Line 掃描 QR code，或搜尋 ID <code>@105wcpax</code>（DogWeRoam）。<br>
+      加入後依你的身分輸入綁定碼，就會開始收到專屬通知。</p>
+      <a class="btn" href="https://line.me/R/ti/p/%40105wcpax">📱 手機點我直接加好友</a>
+    </div>
   </div>
 
   <div class="guard">

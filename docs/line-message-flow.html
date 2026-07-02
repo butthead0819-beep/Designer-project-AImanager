@@ -110,6 +110,12 @@
   .guard b{color:#b91c1c}
   .guard p{margin:4px 0 0;color:#7f1d1d;font-size:14.5px}
 
+  /* policy diamond diagram */
+  .policy-svg{display:block;width:100%;max-width:660px;height:auto;margin:6px auto 2px}
+  .policy-svg .lb{font-size:13px;font-weight:700;paint-order:stroke;stroke:#f8fafc;stroke-width:4px;stroke-linejoin:round}
+  .policy-svg .lb-s{font-size:11px;font-weight:600;paint-order:stroke;stroke:#f8fafc;stroke-width:4px;stroke-linejoin:round}
+  .policy-svg .nd{font-size:15px;font-weight:700}
+
   /* matrix */
   .matrix{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14.5px}
   .matrix th,.matrix td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line)}
@@ -315,7 +321,81 @@
 
   <details class="sec">
   <summary>誰能傳給誰（訊息政策）<span class="hint">點開查看</span></summary>
-  <p class="lead">下表是系統允許的訊息流；未列出的組合一律封鎖（預設拒絕）。</p>
+  <p class="lead">所有訊息都經過中間的機器人轉送——實線＝允許的方向，紅色虛線＝被擋下，灰色虛線＝不經機器人。</p>
+
+  <svg class="policy-svg" viewBox="0 0 640 600" role="img" aria-label="訊息政策菱形圖：四角色與中間的機器人">
+    <defs>
+      <marker id="ah-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+      <marker id="ah-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+      <marker id="ah-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c"/></marker>
+      <marker id="ah-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker>
+      <marker id="ah-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+      <marker id="ah-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+    </defs>
+
+    <!-- diamond guide -->
+    <path d="M320 82 L543 265 L320 448 L97 265 Z" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-dasharray="3 5"/>
+
+    <!-- ===== flows through the bot ===== -->
+    <!-- 業主 → bot（提問） -->
+    <line x1="310" y1="92" x2="310" y2="222" stroke="#2563eb" stroke-width="2.5" marker-end="url(#ah-blue)"/>
+    <!-- bot → 設計師（轉交提問） -->
+    <line x1="366" y1="257" x2="496" y2="257" stroke="#2563eb" stroke-width="2.5" marker-end="url(#ah-blue)"/>
+    <text x="278" y="150" class="lb" fill="#2563eb" text-anchor="end">提問</text>
+    <text x="430" y="248" class="lb" fill="#2563eb" text-anchor="middle">轉交設計師</text>
+
+    <!-- 設計師 → bot（回覆） -->
+    <line x1="496" y1="273" x2="366" y2="273" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#ah-purple)"/>
+    <!-- bot → 業主（回覆＋通知，公司語氣） -->
+    <line x1="330" y1="222" x2="330" y2="92" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#ah-purple)"/>
+    <text x="430" y="292" class="lb" fill="#7c3aed" text-anchor="middle">回覆</text>
+    <text x="342" y="150" class="lb" fill="#7c3aed">回覆・通知</text>
+    <text x="342" y="166" class="lb-s" fill="#7c3aed">統一公司語氣</text>
+
+    <!-- 工班 → bot（回報）→ 統包 -->
+    <line x1="310" y1="438" x2="310" y2="308" stroke="#ea580c" stroke-width="2.5" marker-end="url(#ah-orange)"/>
+    <line x1="274" y1="257" x2="144" y2="257" stroke="#ea580c" stroke-width="2.5" marker-end="url(#ah-orange)"/>
+    <text x="278" y="390" class="lb" fill="#ea580c" text-anchor="end">回報照片</text>
+    <text x="209" y="248" class="lb" fill="#ea580c" text-anchor="middle">送審查</text>
+
+    <!-- 統包 → bot（派工/退回）→ 工班 -->
+    <line x1="144" y1="273" x2="274" y2="273" stroke="#059669" stroke-width="2.5" marker-end="url(#ah-green)"/>
+    <line x1="330" y1="308" x2="330" y2="438" stroke="#059669" stroke-width="2.5" marker-end="url(#ah-green)"/>
+    <text x="209" y="292" class="lb" fill="#059669" text-anchor="middle">審查</text>
+    <text x="342" y="390" class="lb" fill="#059669">派工・退回・缺失</text>
+
+    <!-- 封鎖：工班 ⇏ 業主 -->
+    <path d="M 262 440 Q 120 265 262 90" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ah-red)"/>
+    <circle cx="202" cy="335" r="13" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="202" y="340" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">✕</text>
+    <text x="138" y="358" class="lb" fill="#dc2626" text-anchor="middle">禁止直接聯繫</text>
+
+    <!-- 線下：設計師 ↔ 統包（不經 bot） -->
+    <path d="M 540 300 Q 320 720 100 300" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6" marker-start="url(#ah-gray)" marker-end="url(#ah-gray)"/>
+    <text x="320" y="548" class="lb" fill="#64748b" text-anchor="middle">內部協調・不經機器人（直接聯繫）</text>
+
+    <!-- ===== nodes ===== -->
+    <g><rect x="265" y="38" width="110" height="48" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+      <text x="320" y="59" text-anchor="middle" font-size="14">🏠</text>
+      <text x="320" y="77" text-anchor="middle" class="nd" fill="#1e40af">業主</text></g>
+    <g><rect x="490" y="241" width="110" height="48" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+      <text x="545" y="262" text-anchor="middle" font-size="14">✏️</text>
+      <text x="545" y="280" text-anchor="middle" class="nd" fill="#5b21b6">設計師</text></g>
+    <g><rect x="265" y="444" width="110" height="48" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="320" y="465" text-anchor="middle" font-size="14">👷</text>
+      <text x="320" y="483" text-anchor="middle" class="nd" fill="#9a3412">工班</text></g>
+    <g><rect x="40" y="241" width="110" height="48" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+      <text x="95" y="262" text-anchor="middle" font-size="14">🧰</text>
+      <text x="95" y="280" text-anchor="middle" class="nd" fill="#065f46">統包</text></g>
+
+    <!-- bot 居中 -->
+    <circle cx="320" cy="265" r="40" fill="#ffffff" stroke="#475569" stroke-width="2.5"/>
+    <text x="320" y="262" text-anchor="middle" font-size="22">🤖</text>
+    <text x="320" y="284" text-anchor="middle" class="lb-s" fill="#475569">Design Trust</text>
+    <text x="320" y="586" text-anchor="middle" class="lb-s" fill="#94a3b8">🔔 系統每日 08:00 亦自動發提醒給統包／設計師／工班</text>
+  </svg>
+
+  <p class="lead" style="margin-top:14px">細節對照表——未列出的組合一律封鎖（預設拒絕）。</p>
   <table class="matrix">
     <thead><tr><th>從</th><th></th><th>到</th><th>訊息內容</th></tr></thead>
     <tbody>

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.client import Client
 from app.models.project import Project, ProjectStatus
 from app.repositories.pending_comms import pop_pending, set_pending
-from app.services import line_push
+from app.services import line_push, onboarding
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
 
@@ -52,7 +52,9 @@ async def try_owner_bind(db: AsyncSession, line_user_id: str, code: str) -> list
     client.line_user_id = line_user_id
     project.owner_binding_code = None
     await db.commit()
-    return [line_push.text_msg(f"綁定成功！歡迎您，{client.name}。之後可透過此帳號查詢案場進度，或直接向設計師提問。")]
+    return [line_push.text_msg(
+        f"綁定成功！歡迎您，{client.name}。\n\n" + onboarding.OWNER_GUIDE
+    )]
 
 
 async def handle_owner_text(

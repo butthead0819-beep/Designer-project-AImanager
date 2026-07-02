@@ -17,7 +17,7 @@ from app.models.crew import BindingStatus, Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember
-from app.services import line_push, owner_binding, r2_client
+from app.services import line_push, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
 
@@ -64,7 +64,9 @@ async def try_bind(db: AsyncSession, line_user_id: str, text: str) -> list[dict]
     crew.binding_status = BindingStatus.active
     crew.binding_code = None
     await db.commit()
-    return [line_push.text_msg(f"綁定成功,{crew.name}!之後直接傳現場照片即可回報,或問我「今天去哪」。")]
+    return [line_push.text_msg(
+        f"綁定成功,{crew.name}!\n\n" + onboarding.CREW_GUIDE
+    )]
 
 
 # ---------- 查派工 ----------

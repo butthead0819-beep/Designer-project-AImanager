@@ -16,6 +16,7 @@ from app.config import settings
 from app.models.crew import BindingStatus, Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
+from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember
 from app.services import line_push, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
@@ -134,7 +135,33 @@ async def _guess_milestone(db: AsyncSession, project_id, category: str | None, c
 
 async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, milestone: Milestone | None) -> None:
     """推播所有 active Staff(統包+設計師),Flex + 通過/通過並完成/退回 按鈕。"""
-    staff = (await db.execute(select(StaffMember).where(StaffMember.active.is_(True)))).scalars().all()
+    scoped = (await db.execute(
+        select(StaffMember)
+        .join(ProjectStaff, ProjectStaff.staff_id == StaffMember.id)
+        .where(
+            ProjectStaff.project_id == report.project_id,
+            StaffMember.active.is_(True),
+            StaffMember.line_user_id.is_not(None),
+        )
+        .distinct()
+    )).scalars().all()
+    if scoped:
+        staff = scoped
+    else:
+        has_project_staff = (await db.execute(
+            select(ProjectStaff.id)
+            .where(ProjectStaff.project_id == report.project_id)
+            .limit(1)
+        )).scalar_one_or_none()
+        if has_project_staff is None:
+            staff = (await db.execute(
+                select(StaffMember).where(
+                    StaffMember.active.is_(True),
+                    StaffMember.line_user_id.is_not(None),
+                )
+            )).scalars().all()
+        else:
+            staff = []
     stage = milestone.name if milestone else "(未判定階段)"
     body_lines = [
         f"🔔 {crew.name} 回報進度",

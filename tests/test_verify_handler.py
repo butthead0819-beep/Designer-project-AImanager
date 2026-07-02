@@ -13,12 +13,14 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
 from app.models.staff import StaffMember, StaffRole
 from app.services import line_push
-from app.services.verify_handler import handle_verify_postback
+from app.services.verify_handler import apply_reject_reason, handle_verify_postback
 
 # Unique IDs to avoid clashing with scripts/test_crew_flow.py constants
 _CLIENT_LINE_ID = "U_vh_test_client_001"
 _CREW_LINE_ID   = "U_vh_test_crew_001"
 _STAFF_LINE_ID  = "U_vh_test_staff_001"
+
+_CREW_LINE_ID_REJECT = "U_vh_test_crew_rej_001"
 
 
 async def _cleanup() -> None:
@@ -121,3 +123,52 @@ async def test_owner_notified_after_approval(monkeypatch):
 
     finally:
         await _cleanup()
+
+
+async def _cleanup_reject_fallback() -> None:
+    await engine.dispose()
+    async with AsyncSessionLocal() as db:
+        crew = (await db.execute(select(Crew).where(Crew.line_user_id == _CREW_LINE_ID_REJECT))).scalar_one_or_none()
+        if crew:
+            await db.execute(delete(CrewReport).where(CrewReport.crew_id == crew.id))
+            await db.execute(delete(Crew).where(Crew.id == crew.id))
+        await db.commit()
+
+
+async def test_reject_notice_fallback_stage(monkeypatch):
+    """apply_reject_reason with no milestone sends '現場回報', never an empty '「」'."""
+    await _cleanup_reject_fallback()
+    push_calls: list = []
+
+    async def _recorder(to, messages):
+        push_calls.append({"to": to, "messages": messages})
+
+    monkeypatch.setattr(line_push, "push_messages", _recorder)
+
+    try:
+        async with AsyncSessionLocal() as db:
+            crew = Crew(name="VH Reject Fallback Crew", line_user_id=_CREW_LINE_ID_REJECT)
+            db.add(crew)
+            await db.flush()
+
+            report = CrewReport(
+                crew_id=crew.id,
+                photos=[],
+                status=CrewReportStatus.rejected,
+                milestone_id=None,
+            )
+            db.add(report)
+            await db.commit()
+            report_id = str(report.id)
+
+        async with AsyncSessionLocal() as db:
+            report = await db.get(CrewReport, report_id)
+            await apply_reject_reason(db, report, "測試退回原因")
+
+        crew_calls = [c for c in push_calls if c["to"] == _CREW_LINE_ID_REJECT]
+        assert crew_calls, f"crew not notified. push_calls={push_calls}"
+        text = crew_calls[0]["messages"][0]["text"]
+        assert "現場回報" in text, f"Expected '現場回報' in reject notice text: {text!r}"
+        assert "「」" not in text, f"Empty '「」' found in reject notice text: {text!r}"
+    finally:
+        await _cleanup_reject_fallback()

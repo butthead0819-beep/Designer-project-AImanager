@@ -20,7 +20,7 @@ from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember
 from app.repositories.pending_comms import pop_pending, set_pending
-from app.services import line_push, onboarding, owner_binding, r2_client
+from app.services import line_push, llm_client, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
 
@@ -123,18 +123,16 @@ async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict
     if crew.line_user_id:
         ref = await pop_pending(db, crew.line_user_id, "crew_etc")
         if ref:
-            m = _ETC_RE.fullmatch(text.strip())
-            if m:
-                n = int(m.group(1))
-                if 0 <= n <= 60:
-                    assignment = await db.get(CrewAssignment, ref)
-                    if assignment:
-                        assignment.remaining_days = n
-                        await db.commit()
-                    if n == 0:
-                        return [line_push.text_msg("收到，今天可完成，我更新進度了 👍")]
-                    return [line_push.text_msg(f"收到，還要 {n} 天，我更新進度了 👍")]
-            # Non-numeric or out-of-range: pending already popped, fall through
+            n = await llm_client.parse_remaining_days(text.strip())
+            if n is not None:
+                assignment = await db.get(CrewAssignment, ref)
+                if assignment:
+                    assignment.remaining_days = n
+                    await db.commit()
+                if n == 0:
+                    return [line_push.text_msg("收到，今天可完成，我更新進度了 👍")]
+                return [line_push.text_msg(f"收到，還要 {n} 天，我更新進度了 👍")]
+            # Null parse: pending already popped, fall through to normal handling
 
     if any(k in text for k in ("今天", "明天", "明日", "派工", "去哪", "案場", "進場", "排程")):
         day, label = _which_day(text)
@@ -277,7 +275,7 @@ async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, capti
         msgs = [line_push.text_msg("已收到,送統包驗證中 ✅")]
         if crew.line_user_id:
             await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
-            msgs.append(line_push.text_msg("還要幾天完成？請回覆數字（今天可完成請回 0）"))
+            msgs.append(line_push.text_msg("還要幾天完成？用平常的說法回覆就行（例：埋管1天、拉電1天，預計還要3天）"))
         return msgs
 
     # 多案:建 awaiting_project,回快速按鈕讓工班選
@@ -311,7 +309,7 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
     msgs = [line_push.text_msg(f"已收到({project.name}),送統包驗證中 ✅")]
     if assignment and crew.line_user_id:
         await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
-        msgs.append(line_push.text_msg("還要幾天完成？請回覆數字（今天可完成請回 0）"))
+        msgs.append(line_push.text_msg("還要幾天完成？用平常的說法回覆就行（例：埋管1天、拉電1天，預計還要3天）"))
     return msgs
 
 

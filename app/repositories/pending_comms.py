@@ -33,3 +33,16 @@ async def pop_pending(db: AsyncSession, line_user_id: str, kind: str) -> str | N
     await db.delete(row)
     await db.commit()
     return ref_id
+
+
+async def peek_pending(db: AsyncSession, line_user_id: str, kind: str) -> str | None:
+    """Return ref_id WITHOUT deleting, or None if absent."""
+    row = (
+        await db.execute(
+            select(PendingComm).where(
+                PendingComm.line_user_id == line_user_id,
+                PendingComm.kind == kind,
+            )
+        )
+    ).scalars().first()
+    return row.ref_id if row else None

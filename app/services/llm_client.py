@@ -4,6 +4,7 @@
 意圖解析回傳 JSON；回覆生成為繁體中文、台灣口語語氣。
 """
 import json
+import re
 
 from google import genai
 from google.genai import types
@@ -111,6 +112,65 @@ async def sanitize_for_owner(text: str, message_type: str = "") -> str:
         ),
     )
     return (resp.text or "").strip() or text
+
+
+_DAYS_BARE_INT = re.compile(r"^\s*(\d{1,2})\s*$")
+_DAYS_FALLBACK_RE = re.compile(r"\D*(\d{1,2})\D*")
+
+_DAYS_SYSTEM = """你是工程進度助手，任務是從工班的訊息中判斷「還需要幾天完成」。
+
+規則：
+1. 若訊息列舉了個別工項（如「埋管1天、拉電1天」），將每個工項的天數相加得到小計。
+2. 若訊息同時出現明確的總天數（如「預計還要3天」「總共2天」），請判斷該總天數是否已涵蓋上述工項小計：
+   - 若總天數 >= 各工項小計，以明確總天數為準（不要重複加）。
+   - 若總天數 < 各工項小計，以各工項小計為準。
+3. 若只有總天數，直接回傳總天數。
+4. 若找不到任何天數，回傳 null。
+5. 結果必須是 0–60 範圍內的整數；超出範圍回傳 null。
+只回傳 JSON，不要其他文字：{"days": <整數或null>}"""
+
+
+async def parse_remaining_days(text: str) -> int | None:
+    """Parse the number of remaining work days from natural-language crew text.
+
+    Returns an int in [0, 60] or None. Never raises.
+    """
+    try:
+        stripped = text.strip()
+
+        # Fast path: bare integer
+        m = _DAYS_BARE_INT.match(stripped)
+        if m:
+            n = int(m.group(1))
+            return n if 0 <= n <= 60 else None
+
+        # No Gemini key: regex-only fallback (mirrors _ETC_RE semantics)
+        if not settings.gemini_api_key:
+            m = _DAYS_FALLBACK_RE.fullmatch(stripped)
+            if m:
+                n = int(m.group(1))
+                return n if 0 <= n <= 60 else None
+            return None
+
+        # LLM path
+        resp = await _get_client().aio.models.generate_content(
+            model=settings.gemini_model,
+            contents=stripped,
+            config=types.GenerateContentConfig(
+                system_instruction=_DAYS_SYSTEM,
+                response_mime_type="application/json",
+                temperature=0,
+            ),
+        )
+        raw = (resp.text or "").strip()
+        data = json.loads(raw)
+        days = data.get("days")
+        if days is None:
+            return None
+        n = int(days)
+        return n if 0 <= n <= 60 else None
+    except Exception:
+        return None
 
 
 async def generate_reply(intent: dict, data: dict) -> str:

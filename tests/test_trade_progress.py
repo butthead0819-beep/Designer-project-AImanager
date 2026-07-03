@@ -87,6 +87,7 @@ async def test_first_approve_increments_and_in_progress(monkeypatch):
         push_calls.append({"to": to, "messages": messages})
 
     monkeypatch.setattr(line_push, "push_messages", _rec)
+    monkeypatch.setattr("app.services.comms_dispatch.settings.sanitize_owner_messages", False)
 
     try:
         _, project_id, crew_id, _ = await _seed_base()
@@ -320,6 +321,7 @@ async def test_no_assignment_no_error(monkeypatch):
         push_calls.append({"to": to, "messages": messages})
 
     monkeypatch.setattr(line_push, "push_messages", _rec)
+    monkeypatch.setattr("app.services.comms_dispatch.settings.sanitize_owner_messages", False)
 
     try:
         _, project_id, crew_id, _ = await _seed_base()

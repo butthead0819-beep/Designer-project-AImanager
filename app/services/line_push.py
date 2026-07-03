@@ -9,7 +9,8 @@ Channel 1 — Dispatcher-private PUSH (主動推播):
 Channel 2 — Webhook REPLY (同步回覆):
   reply_messages(reply_token, messages)
   透過 LINE replyToken 同步回覆觸發本次 webhook 的發話者。
-  此通道限 app/routers/line_webhook.py 直接呼叫,作為對入站訊息的 ack 回覆。
+  此通道限 app/routers/line_webhook.py 與 app/services/fragment_buffer.py(碎訊合併的
+  延後回覆,使用最後一則入站訊息的 reply token;失敗才 fallback 到 push)直接呼叫。
 
 Out of scope — Payload builders (非發送):
   text_msg(text) / image_msg(url) 回傳 dict,不發送任何訊息,
@@ -62,17 +63,29 @@ async def push_messages(to: str | None, messages: list[dict]) -> None:
             logger.warning("Line push failed: %s %s", resp.status_code, resp.text)
 
 
-async def reply_messages(reply_token: str | None, messages: list[dict]) -> None:
-    """用 reply_token 回覆一串 Line 訊息。"""
-    if not settings.line_channel_access_token or not reply_token:
+async def reply_messages(reply_token: str | None, messages: list[dict]) -> bool:
+    """用 reply_token 回覆一串 Line 訊息。回傳是否視為已送達。
+
+    回傳 False(token 缺失/過期/已用/HTTP 錯誤)時,呼叫端可 fallback 到 push。
+    dev 未設 channel token 時視為已處理(True),避免觸發無意義的 push fallback。
+    """
+    if not reply_token:
+        return False
+    if not settings.line_channel_access_token:
         logger.info("[REPLY skipped] messages=%s", messages)
-        return
-    async with httpx.AsyncClient(timeout=10) as client:
-        resp = await client.post(
-            REPLY_URL, headers=_headers(), json={"replyToken": reply_token, "messages": messages}
-        )
+        return True
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.post(
+                REPLY_URL, headers=_headers(), json={"replyToken": reply_token, "messages": messages}
+            )
         if resp.status_code != 200:
             logger.warning("Line reply failed: %s %s", resp.status_code, resp.text)
+            return False
+        return True
+    except httpx.HTTPError:
+        logger.exception("Line reply error")
+        return False
 
 
 async def push_text(to: str | None, text: str) -> None:

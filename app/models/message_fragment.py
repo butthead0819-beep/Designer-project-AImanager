@@ -13,3 +13,5 @@ class MessageFragment(UUIDPrimaryKey, Timestamps, Base):
     line_user_id: Mapped[str] = mapped_column(String(64), index=True)
     kind: Mapped[str] = mapped_column(String(32))
     fragments: Mapped[str] = mapped_column(Text, default="")
+    # 最後一則碎訊的 reply token:flush 時優先用 reply(免費),失敗才 push(計額度)
+    reply_token: Mapped[str | None] = mapped_column(String(64), nullable=True)

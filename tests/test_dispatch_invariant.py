@@ -4,7 +4,7 @@ Channel 1 (dispatcher-private PUSH): push_messages / push_text
   — call sites must exist ONLY in app/services/comms_dispatch.py and app/services/line_push.py
 
 Channel 2 (webhook REPLY): reply_messages
-  — call sites must exist ONLY in app/routers/line_webhook.py and app/services/line_push.py
+  — call sites must exist ONLY in line_webhook, fragment_buffer (deferred reply) and line_push
 
 text_msg / image_msg are pure dict builders and are explicitly out of scope.
 """
@@ -25,6 +25,7 @@ PUSH_ALLOWLIST = {
 }
 REPLY_ALLOWLIST = {
     "app/routers/line_webhook.py",
+    "app/services/fragment_buffer.py",  # deferred webhook reply: flush answers with the inbound reply token
     "app/services/line_push.py",
 }
 

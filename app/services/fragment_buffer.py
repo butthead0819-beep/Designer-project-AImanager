@@ -41,18 +41,28 @@ async def is_bufferable(db: AsyncSession, line_user_id: str) -> str | None:
     return None
 
 
-async def append(db: AsyncSession, line_user_id: str, kind: str, text: str) -> None:
-    """Upsert the buffer row for this sender, appending the new fragment."""
+async def append(
+    db: AsyncSession, line_user_id: str, kind: str, text: str, reply_token: str | None = None
+) -> None:
+    """Upsert the buffer row for this sender, appending the new fragment.
+
+    Keeps the LATEST fragment's reply token so the flush can answer with a free
+    reply first and only fall back to a quota-counted push if that fails.
+    """
     row = (
         await db.execute(
             select(MessageFragment).where(MessageFragment.line_user_id == line_user_id)
         )
     ).scalars().first()
     if row is None:
-        db.add(MessageFragment(line_user_id=line_user_id, kind=kind, fragments=text))
+        db.add(MessageFragment(
+            line_user_id=line_user_id, kind=kind, fragments=text, reply_token=reply_token
+        ))
     else:
         row.fragments = row.fragments + "、" + text
         row.kind = kind  # Update in case pending kind changed
+        if reply_token:
+            row.reply_token = reply_token  # latest fragment's token wins
     await db.commit()
 
 
@@ -121,6 +131,7 @@ async def flush_buffer(line_user_id: str) -> None:
             if row is None:
                 return
             combined = row.fragments
+            reply_token = row.reply_token
             await db.delete(row)
             await db.commit()
 
@@ -140,7 +151,11 @@ async def flush_buffer(line_user_id: str) -> None:
 
         if messages:
             from app.services import line_push
-            await line_push.push_messages(line_user_id, messages)
+            # Reply-first: the last fragment's reply token is free; push counts
+            # against the monthly quota, so it is only the fallback.
+            delivered = await line_push.reply_messages(reply_token, messages)
+            if not delivered:
+                await line_push.push_messages(line_user_id, messages)
     except Exception:
         logger.exception("flush_buffer failed for %s", line_user_id)
 

@@ -43,7 +43,7 @@ def _verify_signature(body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature)
 
 
-async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text: str, _flush_mode: bool = False) -> list[dict]:
+async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text: str, _flush_mode: bool = False, reply_token: str | None = None) -> list[dict]:
     """Dispatch an inbound text message to the appropriate handler.
 
     When _flush_mode is True (called from fragment_buffer.flush_buffer), buffering
@@ -53,7 +53,7 @@ async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text
         await fragment_buffer.flush_stale(db, line_user_id)
         kind_pending = await fragment_buffer.is_bufferable(db, line_user_id)
         if kind_pending:
-            await fragment_buffer.append(db, line_user_id, kind_pending, text)
+            await fragment_buffer.append(db, line_user_id, kind_pending, text, reply_token=reply_token)
             fragment_buffer.schedule(line_user_id)
             return []
 
@@ -98,7 +98,7 @@ async def _route_message(db, kind, actor, event) -> list[dict]:
         return []  # 其他訊息型別(貼圖/位置…)Phase A 先略
     text = msg.get("text", "")
 
-    return await route_text(db, kind, actor, line_user_id, text)
+    return await route_text(db, kind, actor, line_user_id, text, reply_token=event.get("replyToken"))
 
 
 async def _route_postback(db, kind, actor, event) -> list[dict]:

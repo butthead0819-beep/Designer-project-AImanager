@@ -353,10 +353,27 @@ async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, 
             },
         },
     }
+    # 唯讀版:設計師收得到進度通知,但審查/完工由統包負責,不放操作按鈕。
+    readonly = {
+        "type": "flex",
+        "altText": f"{crew.name} 回報 {project.name} 進度(僅通知)",
+        "contents": {
+            "type": "bubble",
+            "body": {
+                "type": "box", "layout": "vertical", "spacing": "sm",
+                "contents": [
+                    *[{"type": "text", "text": ln, "wrap": True, "size": "sm"} for ln in body_lines],
+                    {"type": "text", "text": "(審查與完工確認由統包負責)", "wrap": True,
+                     "size": "xs", "color": "#999999"},
+                ],
+            },
+        },
+    }
     for s in staff:
         # Map all active staff to Role.contractor so the crew->contractor lane delivers to
         # both contractor and designer recipients (crew->designer is default-deny in policy).
-        await dispatch(Role.crew, Role.contractor, MessageType.progress_report, [flex], to=s.line_user_id)
+        payload = flex if s.role == StaffRole.contractor else readonly
+        await dispatch(Role.crew, Role.contractor, MessageType.progress_report, [payload], to=s.line_user_id)
 
 
 async def _finalize_report(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, caption: str) -> None:

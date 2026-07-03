@@ -14,7 +14,7 @@ from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
-from app.models.staff import StaffMember
+from app.models.staff import StaffMember, StaffRole
 from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
 from app.services.comms_dispatch import dispatch
@@ -119,6 +119,9 @@ async def apply_reject_reason(db: AsyncSession, report: CrewReport, reason: str)
 async def handle_verify_postback(
     db: AsyncSession, staff: StaffMember, action: str, report_id: str
 ) -> list[dict]:
+    # 角色分權:工程回報的審查、退回、完工確認是統包職權;設計師唯讀。
+    if staff.role != StaffRole.contractor:
+        return [line_push.text_msg("工程進度的審查與完工確認由統包負責,設計師無需操作此步驟。")]
     report = await db.get(CrewReport, report_id)
     if not report:
         return [line_push.text_msg("找不到這筆回報。")]

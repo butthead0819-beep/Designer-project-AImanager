@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
+from app.repositories.pending_comms import newest_pending_kind
 from app.services import comms_dispatch, crew_handler, fragment_buffer, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
@@ -69,12 +70,23 @@ async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text
     if kind == "crew":
         return await crew_handler.handle_crew_text(db, actor, text)
     if kind == "staff":
-        reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
-        if reason is not None:
-            return reason
-        answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
-        if answer is not None:
-            return answer
+        # 同一人可能同時持有 staff_reject(剛按退回)與 designer_answer(被轉來的業主提問);
+        # 以最新進入的對話狀態決定先消費哪個,避免固定順序把後到的回覆吃錯(B2)。
+        newest = await newest_pending_kind(db, line_user_id, ["staff_reject", "designer_answer"])
+        if newest == "designer_answer":
+            answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
+            if answer is not None:
+                return answer
+            reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
+            if reason is not None:
+                return reason
+        else:
+            reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
+            if reason is not None:
+                return reason
+            answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
+            if answer is not None:
+                return answer
         if text.strip().startswith("新增工班"):
             return await crew_handler.staff_create_crew(db, text)
         return [text_msg(onboarding.STAFF_GUIDE)]
@@ -116,6 +128,12 @@ async def _route_postback(db, kind, actor, event) -> list[dict]:
         if kind != "staff":
             return [text_msg("只有統包/設計師可以驗證。")]
         return await verify_handler.handle_verify_postback(db, actor, action, report_id)
+
+    if action == "fwd_contractor":
+        if kind != "staff":
+            return []
+        issue_id = (data.get("issue") or [""])[0]
+        return await owner_qa.forward_to_contractor(db, actor, issue_id)
 
     return []
 

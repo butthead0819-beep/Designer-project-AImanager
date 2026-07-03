@@ -51,6 +51,13 @@ _POLICY: dict[tuple[Role, Role, MessageType], PolicyDecision] = {
     (Role.client, Role.designer, MessageType.owner_question):  PolicyDecision(allowed=True),
     (Role.designer, Role.client, MessageType.designer_answer): PolicyDecision(allowed=True),
 
+    # 業主提問轉統包:設計師按「轉統包」轉工程類問題;無設計師時業主提問直接落統包。
+    # 這是唯一的內部轉遞路徑(承載業主原生問題),非內部群聊,故開放。
+    (Role.designer, Role.contractor, MessageType.owner_question): PolicyDecision(allowed=True),
+    (Role.client, Role.contractor, MessageType.owner_question):   PolicyDecision(allowed=True),
+    # 轉來的問題由統包回覆業主
+    (Role.contractor, Role.client, MessageType.designer_answer):  PolicyDecision(allowed=True),
+
     # system -> staff reminders / conflict notices
     (Role.system, Role.contractor, MessageType.reminder):         PolicyDecision(allowed=True),
     (Role.system, Role.designer,   MessageType.reminder):         PolicyDecision(allowed=True),

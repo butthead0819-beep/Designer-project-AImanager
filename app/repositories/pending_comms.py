@@ -46,3 +46,24 @@ async def peek_pending(db: AsyncSession, line_user_id: str, kind: str) -> str | 
         )
     ).scalars().first()
     return row.ref_id if row else None
+
+
+async def newest_pending_kind(db: AsyncSession, line_user_id: str, kinds: list[str]) -> str | None:
+    """在指定 kinds 中,回傳該使用者『最新建立』的 pending kind(依 created_at),或 None。
+
+    用來消歧同一人同時持有多個 pending(如統包既有 staff_reject 又被轉來 designer_answer):
+    以最近一次進入的對話狀態為準,避免固定分支順序把後到的回覆吃錯。
+    """
+    if not kinds:
+        return None
+    row = (
+        await db.execute(
+            select(PendingComm)
+            .where(
+                PendingComm.line_user_id == line_user_id,
+                PendingComm.kind.in_(kinds),
+            )
+            .order_by(PendingComm.created_at.desc())
+        )
+    ).scalars().first()
+    return row.kind if row else None

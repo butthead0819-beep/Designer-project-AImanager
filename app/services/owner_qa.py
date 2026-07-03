@@ -49,6 +49,53 @@ async def _project_designer(db: AsyncSession, project_id) -> StaffMember | None:
     ).scalars().first()
 
 
+async def _project_contractor(db: AsyncSession, project_id) -> StaffMember | None:
+    return (
+        await db.execute(
+            select(StaffMember)
+            .join(ProjectStaff, ProjectStaff.staff_id == StaffMember.id)
+            .where(
+                ProjectStaff.project_id == project_id,
+                ProjectStaff.role == StaffRole.contractor,
+                StaffMember.active.is_(True),
+                StaffMember.line_user_id.isnot(None),
+            )
+        )
+    ).scalars().first()
+
+
+def _designer_question_msgs(issue: DesignIssue, project: Project, text: str) -> list[dict]:
+    """推給設計師的提問卡:可直接回覆作答,或按「轉統包」把工程類問題轉給本案統包。"""
+    msgs: list[dict] = []
+    if issue.photos:
+        msgs.append(line_push.image_msg(issue.photos[0]))
+    msgs.append({
+        "type": "flex",
+        "altText": f"{project.name} 業主提問",
+        "contents": {
+            "type": "bubble",
+            "body": {
+                "type": "box", "layout": "vertical", "spacing": "sm",
+                "contents": [
+                    {"type": "text", "text": f"🏠 {project.name} 業主提問", "weight": "bold", "size": "sm", "wrap": True},
+                    {"type": "text", "text": text, "wrap": True, "size": "sm"},
+                    {"type": "text", "text": "直接回覆本訊息即回答業主;若屬工程/時程問題,可按下方轉給統包。",
+                     "wrap": True, "size": "xs", "color": "#999999"},
+                ],
+            },
+            "footer": {
+                "type": "box", "layout": "vertical",
+                "contents": [
+                    {"type": "button", "style": "secondary",
+                     "action": {"type": "postback", "label": "轉統包",
+                                "data": f"action=fwd_contractor&issue={issue.id}", "displayText": "轉統包"}},
+                ],
+            },
+        },
+    })
+    return msgs
+
+
 async def handle_owner_image(db: AsyncSession, client: Client, message_id: str, line_user_id: str) -> list[dict]:
     """業主傳照片 → 開一筆提問,等補文字。"""
     project = await _client_project(db, client)
@@ -81,18 +128,49 @@ async def handle_owner_text(db: AsyncSession, line_user_id: str, text: str) -> l
     designer = await _project_designer(db, issue.project_id)
     project = await db.get(Project, issue.project_id)
     if designer:
-        msgs = []
-        if issue.photos:
-            msgs.append(line_push.image_msg(issue.photos[0]))
-        msgs.append(line_push.text_msg(
-            f"🏠 {project.name} 業主提問:\n{text}\n\n請直接回覆本訊息回答,我會轉給業主。"
-        ))
+        msgs = _designer_question_msgs(issue, project, text)
         await dispatch(Role.client, Role.designer, MessageType.owner_question, msgs, to=designer.line_user_id)
         await set_pending(db, designer.line_user_id, "designer_answer", str(issue.id))
         return [line_push.text_msg("✅ 已將您的問題轉給設計師,有回覆會立刻通知您。")]
 
-    logger.info("[OWNER_QA] no designer Line for project %s; issue %s waiting in backend", project.id, issue.id)
-    return [line_push.text_msg("✅ 已記錄您的問題,設計師確認後會回覆您。")]
+    # 無設計師:直接落給本案統包,不再假裝設計師會回覆(避免死信)。
+    contractor = await _project_contractor(db, issue.project_id)
+    if contractor:
+        msgs = []
+        if issue.photos:
+            msgs.append(line_push.image_msg(issue.photos[0]))
+        msgs.append(line_push.text_msg(
+            f"🏠 {project.name} 業主提問(本案未指派設計師,請您協助回覆):\n{text}\n\n請直接回覆本訊息回覆業主。"
+        ))
+        await dispatch(Role.client, Role.contractor, MessageType.owner_question, msgs, to=contractor.line_user_id)
+        await set_pending(db, contractor.line_user_id, "designer_answer", str(issue.id))
+        return [line_push.text_msg("✅ 已將您的問題轉給團隊,有回覆會立刻通知您。")]
+
+    logger.info("[OWNER_QA] no designer/contractor Line for project %s; issue %s waiting in backend", project.id, issue.id)
+    return [line_push.text_msg("✅ 已記錄您的問題,團隊會盡快回覆您。")]
+
+
+async def forward_to_contractor(db: AsyncSession, staff: StaffMember, issue_id: str) -> list[dict]:
+    """設計師按「轉統包」:把業主提問(含回覆責任)轉給本案統包。"""
+    issue = await db.get(DesignIssue, issue_id) if issue_id else None
+    if not issue:
+        return [line_push.text_msg("找不到這則提問,可能已處理。")]
+    project = await db.get(Project, issue.project_id)
+    contractor = await _project_contractor(db, issue.project_id)
+    if not contractor or not contractor.line_user_id:
+        return [line_push.text_msg("本案目前沒有可聯絡的統包,請線下協調。")]
+    # 轉移回覆責任:清掉設計師的待回覆,改由統包持有。
+    await pop_pending(db, staff.line_user_id, "designer_answer")
+    q = issue.detail or issue.title or ""
+    msgs = []
+    if issue.photos:
+        msgs.append(line_push.image_msg(issue.photos[0]))
+    msgs.append(line_push.text_msg(
+        f"🔁 {staff.name} 轉來 {project.name} 業主提問:\n{q}\n\n請直接回覆本訊息回覆業主。"
+    ))
+    await dispatch(Role.designer, Role.contractor, MessageType.owner_question, msgs, to=contractor.line_user_id)
+    await set_pending(db, contractor.line_user_id, "designer_answer", str(issue.id))
+    return [line_push.text_msg(f"✅ 已把這則提問轉給統包 {contractor.name},改由統包回覆業主。")]
 
 
 async def handle_designer_answer(db: AsyncSession, line_user_id: str, text: str) -> list[dict] | None:
@@ -110,9 +188,16 @@ async def handle_designer_answer(db: AsyncSession, line_user_id: str, text: str)
     project = await db.get(Project, issue.project_id)
     client = await db.get(Client, project.client_id) if project else None
     if client and client.line_user_id:
+        # 回覆者可能是設計師,也可能是被轉來的統包 → 依實際角色標示發話者。
+        answerer = (await db.execute(
+            select(StaffMember).where(StaffMember.line_user_id == line_user_id)
+        )).scalars().first()
+        is_contractor = answerer is not None and answerer.role == StaffRole.contractor
+        who = "統包" if is_contractor else "設計師"
+        sender_role = Role.contractor if is_contractor else Role.designer
         await dispatch(
-            Role.designer, Role.client, MessageType.designer_answer,
-            [line_push.text_msg(f"💬 設計師回覆您的提問「{issue.title}」:\n{text}")],
+            sender_role, Role.client, MessageType.designer_answer,
+            [line_push.text_msg(f"💬 {who}回覆您的提問「{issue.title}」:\n{text}")],
             to=client.line_user_id,
         )
         return [line_push.text_msg("✅ 已回覆業主。")]

@@ -12,7 +12,7 @@ from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
 from app.models.staff import StaffMember
-from app.repositories.pending_comms import pop_pending
+from app.repositories.pending_comms import pop_pending_ref
 from app.services import verify_handler
 
 router = APIRouter(prefix="/api", tags=["crew-reports"])
@@ -124,10 +124,10 @@ async def reject_report(
 ):
     reviewer = await _resolve_reviewer(db, staff, body.staff_id)
     await verify_handler.handle_verify_postback(db, reviewer, "reject", report_id)
-    # handle_verify_postback parks a pending row only for Line-bound reviewers; clear it so
-    # the reason isn't also awaited over Line, then apply the reason once (shared helper).
+    # handle_verify_postback parks a pending row only for Line-bound reviewers; clear THIS
+    # report's row (queue may hold others) so the reason isn't also awaited over Line.
     if reviewer.line_user_id:
-        await pop_pending(db, reviewer.line_user_id, "staff_reject")
+        await pop_pending_ref(db, reviewer.line_user_id, "staff_reject", report_id)
     report = await db.get(CrewReport, uuid.UUID(report_id))
     if not report:
         raise HTTPException(404, "回報不存在")

@@ -15,7 +15,7 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
-from app.repositories.pending_comms import pop_pending, set_pending
+from app.repositories.pending_comms import count_pending, peek_pending, pop_pending, set_pending
 from app.services import line_push
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
@@ -197,15 +197,37 @@ async def handle_verify_postback(
         report.reviewed_by_staff_id = staff.id
         report.reviewed_at = datetime.now(timezone.utc)
         await db.commit()
+        pname = project.name if project else ""
         if staff.line_user_id:
+            # 排隊制:已有待補原因時,新退回排隊,請先補隊首那筆。
+            n = await count_pending(db, staff.line_user_id, "staff_reject")
             await set_pending(db, staff.line_user_id, "staff_reject", str(report.id))
-        return [line_push.text_msg("已退回。請直接輸入退回原因(會轉給工班),例如:防水沒做滿,請補做。")]
+            if n > 0:
+                head = await _reject_head_label(db, staff.line_user_id)
+                return [line_push.text_msg(
+                    f"已退回【{pname}】,原因排入第 {n + 1} 筆。\n請先輸入{head}的退回原因,補完會自動接著問下一筆。"
+                )]
+        return [line_push.text_msg(f"已退回【{pname}】。請直接輸入退回原因(會轉給工班),例如:防水沒做滿,請補做。")]
 
     return [line_push.text_msg("未知的操作。")]
 
 
+async def _reject_head_label(db: AsyncSession, line_user_id: str) -> str:
+    """隊首那筆退回的「【案名】工種」標籤,用於提示現在該補哪一筆的原因。"""
+    head_ref = await peek_pending(db, line_user_id, "staff_reject")
+    if not head_ref:
+        return "這筆"
+    head = await db.get(CrewReport, head_ref)
+    if not head:
+        return "這筆"
+    proj = await db.get(Project, head.project_id) if head.project_id else None
+    ms = await db.get(Milestone, head.milestone_id) if head.milestone_id else None
+    stage = f" {ms.name}" if ms else ""
+    return f"【{proj.name if proj else '未知案場'}{stage}】"
+
+
 async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text: str) -> list[dict] | None:
-    """若該 Staff 正在補退回原因,處理之;否則回 None 交給其他文字流程。"""
+    """若該 Staff 正在補退回原因,處理之(對應隊首那筆);否則回 None 交給其他文字流程。"""
     if not staff.line_user_id:
         return None
     report_id = await pop_pending(db, staff.line_user_id, "staff_reject")
@@ -215,4 +237,10 @@ async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text:
     if not report:
         return [line_push.text_msg("找不到該回報,原因未送出。")]
     await apply_reject_reason(db, report, text)
-    return [line_push.text_msg("已將退回原因轉達工班。")]
+    proj = await db.get(Project, report.project_id) if report.project_id else None
+    out = [line_push.text_msg(f"已將退回原因轉達工班(【{proj.name if proj else ''}】)。")]
+    # 排隊制:還有待補原因 → 接著問下一筆。
+    if await count_pending(db, staff.line_user_id, "staff_reject") > 0:
+        head = await _reject_head_label(db, staff.line_user_id)
+        out.append(line_push.text_msg(f"📬 請繼續輸入{head}回報的退回原因。"))
+    return out

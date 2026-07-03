@@ -19,7 +19,7 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
-from app.repositories.pending_comms import pop_pending, set_pending
+from app.repositories.pending_comms import count_pending, peek_pending, pop_pending, set_pending
 from app.services import line_push, llm_client, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
@@ -229,6 +229,31 @@ async def _warn_downstream_conflict(db: AsyncSession, assignment: CrewAssignment
         logger.exception("_warn_downstream_conflict failed for assignment %s", getattr(assignment, "id", None))
 
 
+async def _etc_label(db: AsyncSession, assignment: CrewAssignment | None) -> str:
+    """「【案名】工種」標籤,讓跨多案的工班知道現在在回哪一案的天數。"""
+    if not assignment:
+        return ""
+    project = await db.get(Project, assignment.project_id)
+    cat = assignment.category or ""
+    return f"【{project.name if project else '案場'}】{cat}"
+
+
+async def _ask_etc(db: AsyncSession, crew: Crew, assignment: CrewAssignment) -> list[dict]:
+    """排隊制:入隊並提問。隊列空 → 直接問這案;非空 → 告知排隊、請先回隊首那案。"""
+    n = await count_pending(db, crew.line_user_id, "crew_etc")
+    await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
+    label = await _etc_label(db, assignment)
+    if n == 0:
+        return [line_push.text_msg(
+            f"{label}還要幾天完成？用平常的說法回覆就行（例：埋管1天、拉電1天，預計還要3天）"
+        )]
+    head = await db.get(CrewAssignment, await peek_pending(db, crew.line_user_id, "crew_etc"))
+    head_label = await _etc_label(db, head)
+    return [line_push.text_msg(
+        f"這案的天數排在下一題。請先回覆 {head_label} 還要幾天，回完我會接著問{label}。"
+    )]
+
+
 async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict]:
     """工班文字:查派工(今天/明天)或說明。"""
     if crew.line_user_id:
@@ -239,6 +264,7 @@ async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict
                 assignment = await db.get(CrewAssignment, ref)
                 if assignment and assignment.status == "done":
                     return [line_push.text_msg("這個工項已結案，不需要再回報進度了。")]
+                label = await _etc_label(db, assignment)
                 if assignment:
                     assignment.remaining_days = n
                     await db.commit()
@@ -247,8 +273,15 @@ async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict
                     except Exception:
                         logger.exception("conflict check raised for assignment %s", assignment.id)
                 if n == 0:
-                    return [line_push.text_msg("收到，今天可完成，我更新進度了 👍")]
-                return [line_push.text_msg(f"收到，還要 {n} 天，我更新進度了 👍")]
+                    out = [line_push.text_msg(f"收到，{label}今天可完成，我更新進度了 👍")]
+                else:
+                    out = [line_push.text_msg(f"收到，{label}還要 {n} 天，我更新進度了 👍")]
+                # 排隊制:還有別案待回天數 → 接著問下一案。
+                next_ref = await peek_pending(db, crew.line_user_id, "crew_etc")
+                if next_ref:
+                    nxt = await db.get(CrewAssignment, next_ref)
+                    out.append(line_push.text_msg(f"📬 那 {await _etc_label(db, nxt)} 還要幾天？"))
+                return out
             # Null parse: pending already popped, fall through to normal handling
 
     if any(k in text for k in ("今天", "明天", "明日", "派工", "去哪", "案場", "進場", "排程")):
@@ -420,8 +453,7 @@ async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, capti
         await _finalize_report(db, report, project, crew, caption or "")
         msgs = [line_push.text_msg("已收到,送統包驗證中 ✅")]
         if crew.line_user_id:
-            await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
-            msgs.append(line_push.text_msg("還要幾天完成？用平常的說法回覆就行（例：埋管1天、拉電1天，預計還要3天）"))
+            msgs += await _ask_etc(db, crew, assignment)
         return msgs
 
     # 多案:建 awaiting_project,回快速按鈕讓工班選
@@ -470,8 +502,7 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
     assignment = await _match_assignment(db, crew.id, project.id, date.today())
     msgs = [line_push.text_msg(f"已收到({project.name}),送統包驗證中 ✅")]
     if assignment and crew.line_user_id:
-        await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
-        msgs.append(line_push.text_msg("還要幾天完成？用平常的說法回覆就行（例：埋管1天、拉電1天，預計還要3天）"))
+        msgs += await _ask_etc(db, crew, assignment)
     return msgs
 
 

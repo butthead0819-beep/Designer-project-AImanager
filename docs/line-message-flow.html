@@ -229,7 +229,8 @@
       <span class="ex">（直接傳現場照片）＝回報進度</span>
       <span class="ex">今天去哪</span><span class="ex">明天去哪</span>
       <ul style="margin-top:8px"><li>同日有多個案場時，系統會請你點選是哪一案</li>
-      <li>回報後系統會問「<b>還要幾天</b>」——用平常的說法回就行，分好幾句傳也可以，系統會自動整理</li></ul></div>
+      <li>回報後系統會問「<b>還要幾天</b>」——用平常的說法回就行，分好幾句傳也可以，系統會自動整理</li>
+      <li>兩個案都在等你回天數時，系統會<b>一案一案問</b>：先回完一案（訊息會標明是哪一案），系統自動接著問下一案，不會弄混</li></ul></div>
     <div class="box"><h5>你會自動收到</h5><ul>
       <li>回報結果：通過 ✅ 或退回 🔄（附退回原因）</li>
       <li>缺失指派、每日隔天派工提醒</li></ul></div>
@@ -265,9 +266,12 @@
       <span class="ex">新增工班 王師傅 水電</span>
       <ul style="margin-top:8px">
       <li>審查工班回報：點 Flex 按鈕「<b>通過</b>／<b>通過並完成</b>／<b>退回</b>＋原因」</li>
+      <li>回報湧入多件時<b>排隊審查</b>：一次只送一件，其餘先通知「已排入待審第 N 件」；審完自動送上下一件，不會洗版漏審</li>
+      <li>連退多件也不會混：退回原因<b>一筆一筆補</b>，系統會標明現在補的是哪一案，補完自動接著問下一筆</li>
       <li>也可在後台「驗證佇列」頁批次處理</li></ul></div>
     <div class="box"><h5>你會自動收到</h5><ul>
       <li><b>您負責案場</b>的工班回報待驗證通知</li>
+      <li>設計師轉來的業主工程問題（直接回覆文字，就會傳回業主）</li>
       <li>每日 08:00 提醒：逾期里程碑、工班撞期、隔天派工</li></ul></div>
     <div class="box"><h5>注意</h5><ul>
       <li>通過後系統才會通知業主——業主看到的永遠是驗證過的進度</li>
@@ -283,12 +287,15 @@
       <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
         <span class="bub bot"><span class="card-v"><span class="t">工班回報・待驗證</span><br><span class="s">水電修繕・模擬案場</span>
           <span class="bs"><span class="bn y">通過</span><span class="bn n">退回</span></span></span></span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">📥 模擬泥作班 回報【模擬案場二】已排入待審第 2 件。<br>完成目前這件的審查後，我會自動送上下一件。</span></div></div>
       <div class="m out"><div class="col"><span class="bub">通過並完成 ✅</span></div></div>
       <span class="read">已讀</span>
       <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
-        <span class="bub bot">已通過並標記完成：水電修繕。業主已收到通知。</span></div></div>
+        <span class="bub bot">已通過並標記完成：【模擬案場】水電修繕。業主已收到通知。<br><br>📬 下一件待審（還有 1 件）：<br><span class="card-v"><span class="t">工班回報・待驗證</span><br><span class="s">泥作・模擬案場二</span>
+          <span class="bs"><span class="bn y">通過</span><span class="bn n">退回</span></span></span></span></div></div>
     </div>
-    <div class="chat-cap">統包的 Line ── 新增工班、審查回報</div>
+    <div class="chat-cap">統包的 Line ── 新增工班、排隊審查（一次一件，審完自動送下一件）</div>
   </div>
   </details>
 
@@ -299,24 +306,28 @@
       <li>帳號由公司後台建立並綁定您的 Line</li></ul></div>
     <div class="box"><h5>你可以做</h5><ul>
       <li>收到業主提問（照片＋文字）後，<b>直接回覆訊息</b>即可</li>
+      <li>工程／時程類問題按提問卡上的「<b>轉統包</b>」，問題連回覆責任一起轉給該案統包</li>
       <li>系統會把您的回覆整理成公司語氣後轉達業主</li></ul></div>
     <div class="box"><h5>你會自動收到</h5><ul>
-      <li><b>您負責案場</b>的業主提問、工班回報通知</li>
+      <li><b>您負責案場</b>的業主提問、工班回報通知（進度通知為唯讀，審查由統包負責）</li>
       <li>每日 08:00 提醒：逾期里程碑、工班撞期</li></ul></div>
     <div class="box"><h5>注意</h5><ul>
+      <li>多題提問會<b>排隊，一次一題</b>：新題進來只通知「已排入第 N 順位」；您打的回覆永遠對應目前這題（回覆確認會標明案名），答完自動送上下一題——管再多案也不會答錯案</li>
       <li>與統包的協調直接聯繫即可（不經機器人）</li></ul></div>
   </div>
   <div class="chat">
     <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">Line</span></div>
     <div class="chat-b">
       <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
-        <span class="bub bot"><span class="ph"></span>🏠 模擬案場 業主提問：<br>插座位置好像不對，會被櫃子擋到<br><br>請直接回覆本訊息回答，我會轉給業主。</span></div></div>
+        <span class="bub bot"><span class="ph"></span>🏠 模擬案場 業主提問：<br>插座位置好像不對，會被櫃子擋到<br><br>直接回覆本訊息即回答業主；若屬工程／時程問題，可按「轉統包」。</span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">📥 收到【模擬案場二】業主新提問，已排入第 2 順位。<br>回覆完目前這題後，我會自動送上下一題。</span></div></div>
       <div class="m out"><div class="col"><span class="bub">圖面上插座在櫃側 15cm 處，會請統包現場確認並調整</span></div></div>
       <span class="read">已讀</span>
       <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
-        <span class="bub bot">✅ 已回覆業主。</span></div></div>
+        <span class="bub bot">✅ 已回覆【模擬案場】業主。<br><br>📬 下一題（還有 1 題待回覆）：<br>🏠 模擬案場二 業主提問：<br>廚房想加一組吊櫃，可以嗎？</span></div></div>
     </div>
-    <div class="chat-cap">設計師的 Line ── 直接回覆即轉達業主</div>
+    <div class="chat-cap">設計師的 Line ── 排隊一次一題，回覆永遠對應目前這題</div>
   </div>
   </details>
 

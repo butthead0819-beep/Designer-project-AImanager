@@ -5,6 +5,7 @@
 """
 import io
 import logging
+import re
 import secrets
 import uuid
 from datetime import date, timedelta
@@ -18,9 +19,12 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember
+from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
+
+_ETC_RE = re.compile(r"\D*(\d{1,2})\D*")
 
 logger = logging.getLogger("crew_handler")
 
@@ -93,8 +97,45 @@ async def _assignments_on(db: AsyncSession, crew_id, day: date) -> list[tuple[Cr
     return [(a, p) for a, p in rows]
 
 
+async def _match_assignment(db: AsyncSession, crew_id, project_id, day: date) -> CrewAssignment | None:
+    """Mirror verify_handler._count_work_day matching for the ETC ask."""
+    rows = (
+        await db.execute(
+            select(CrewAssignment).where(
+                CrewAssignment.project_id == project_id,
+                CrewAssignment.crew_id == crew_id,
+            )
+        )
+    ).scalars().all()
+    if not rows:
+        return None
+    for a in rows:
+        if a.date_start and a.date_end and a.date_start <= day <= a.date_end:
+            return a
+    not_done = [a for a in rows if a.status != "done"]
+    if len(not_done) == 1:
+        return not_done[0]
+    return None
+
+
 async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict]:
     """工班文字:查派工(今天/明天)或說明。"""
+    if crew.line_user_id:
+        ref = await pop_pending(db, crew.line_user_id, "crew_etc")
+        if ref:
+            m = _ETC_RE.fullmatch(text.strip())
+            if m:
+                n = int(m.group(1))
+                if 0 <= n <= 60:
+                    assignment = await db.get(CrewAssignment, ref)
+                    if assignment:
+                        assignment.remaining_days = n
+                        await db.commit()
+                    if n == 0:
+                        return [line_push.text_msg("收到，今天可完成，我更新進度了 👍")]
+                    return [line_push.text_msg(f"收到，還要 {n} 天，我更新進度了 👍")]
+            # Non-numeric or out-of-range: pending already popped, fall through
+
     if any(k in text for k in ("今天", "明天", "明日", "派工", "去哪", "案場", "進場", "排程")):
         day, label = _which_day(text)
         pairs = await _assignments_on(db, crew.id, day)
@@ -223,7 +264,7 @@ async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, capti
     photo_url = await _store_line_image(message_id)
 
     if len(pairs) == 1:
-        _, project = pairs[0]
+        assignment, project = pairs[0]
         report = CrewReport(
             project_id=project.id, crew_id=crew.id, photos=[photo_url],
             line_message_ids=[message_id], note=caption or None,
@@ -233,7 +274,11 @@ async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, capti
         await db.commit()
         await db.refresh(report)
         await _finalize_report(db, report, project, crew, caption or "")
-        return [line_push.text_msg("已收到,送統包驗證中 ✅")]
+        msgs = [line_push.text_msg("已收到,送統包驗證中 ✅")]
+        if crew.line_user_id:
+            await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
+            msgs.append(line_push.text_msg("還要幾天完成？請回覆數字（今天可完成請回 0）"))
+        return msgs
 
     # 多案:建 awaiting_project,回快速按鈕讓工班選
     report = CrewReport(
@@ -262,7 +307,12 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
     report.project_id = project.id
     await db.commit()
     await _finalize_report(db, report, project, crew, report.note or "")
-    return [line_push.text_msg(f"已收到({project.name}),送統包驗證中 ✅")]
+    assignment = await _match_assignment(db, crew.id, project.id, date.today())
+    msgs = [line_push.text_msg(f"已收到({project.name}),送統包驗證中 ✅")]
+    if assignment and crew.line_user_id:
+        await set_pending(db, crew.line_user_id, "crew_etc", str(assignment.id))
+        msgs.append(line_push.text_msg("還要幾天完成？請回覆數字（今天可完成請回 0）"))
+    return msgs
 
 
 # ---------- 統包/設計師 用 Line 建立工班(綁定前置)----------

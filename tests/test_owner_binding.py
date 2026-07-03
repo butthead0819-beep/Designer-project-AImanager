@@ -323,7 +323,7 @@ async def test_a8_attach_blocked_when_other_bound():
             db.add(client_g)
             await db.flush()
             proj_g = Project(
-                client_id=client_g.id, name="OB Test G Project", owner_binding_code="STEAL1"
+                client_id=client_g.id, name="OB Test G Project", owner_binding_code="STEAL2"
             )
             db.add(proj_g)
             await db.commit()
@@ -333,14 +333,14 @@ async def test_a8_attach_blocked_when_other_bound():
 
         async with AsyncSessionLocal() as db:
             cli_f = await db.get(Client, cid_f)
-            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "STEAL1")
+            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "STEAL2")
             assert result is not None
             combined = " ".join(m.get("text", "") for m in result)
             assert "其他帳號管理" in combined, f"Expected refusal, got: {combined!r}"
             # project must still belong to client_g, code unchanged
             pg = await db.get(Project, pid_g)
             assert pg.client_id == cid_g, "client_id must not change"
-            assert pg.owner_binding_code == "STEAL1", "owner_binding_code must be preserved"
+            assert pg.owner_binding_code == "STEAL2", "owner_binding_code must be preserved"
     finally:
         await _cleanup()
 
@@ -360,7 +360,7 @@ async def test_a8_attach_allowed_when_placeholder():
             db.add(client_ph)
             await db.flush()
             proj_ph = Project(
-                client_id=client_ph.id, name="OB Test Placeholder Project", owner_binding_code="ATCH01"
+                client_id=client_ph.id, name="OB Test Placeholder Project", owner_binding_code="ATCH22"
             )
             db.add(proj_ph)
             await db.commit()
@@ -369,7 +369,7 @@ async def test_a8_attach_allowed_when_placeholder():
 
         async with AsyncSessionLocal() as db:
             cli_f = await db.get(Client, cid_f)
-            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "ATCH01")
+            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "ATCH22")
             assert result is not None
             combined = " ".join(m.get("text", "") for m in result)
             assert "OB Test Placeholder Project" in combined, (

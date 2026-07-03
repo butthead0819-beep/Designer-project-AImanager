@@ -351,6 +351,44 @@ async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, 
             )).scalars().all()
         else:
             staff = []
+    flex = build_review_flex(report, project, crew, milestone)
+    body_lines = _report_body_lines(report, project, crew, milestone)
+    # 唯讀版:設計師收得到進度通知,但審查/完工由統包負責,不放操作按鈕。
+    readonly = {
+        "type": "flex",
+        "altText": f"{crew.name} 回報 {project.name} 進度(僅通知)",
+        "contents": {
+            "type": "bubble",
+            "body": {
+                "type": "box", "layout": "vertical", "spacing": "sm",
+                "contents": [
+                    *[{"type": "text", "text": ln, "wrap": True, "size": "sm"} for ln in body_lines],
+                    {"type": "text", "text": "(審查與完工確認由統包負責)", "wrap": True,
+                     "size": "xs", "color": "#999999"},
+                ],
+            },
+        },
+    }
+    for s in staff:
+        # Map all active staff to Role.contractor so the crew->contractor lane delivers to
+        # both contractor and designer recipients (crew->designer is default-deny in policy).
+        if s.role == StaffRole.contractor:
+            # 排隊審查:手上沒待審件 → 開卡;有 → 只通知排入,審完由 verify_handler 送下一件。
+            n = await count_pending(db, s.line_user_id, "staff_review")
+            if n == 0:
+                payload = flex
+            else:
+                payload = line_push.text_msg(
+                    f"📥 {crew.name} 回報【{project.name}】已排入待審第 {n + 1} 件。\n"
+                    f"完成目前這件的審查後,我會自動送上下一件。"
+                )
+            await set_pending(db, s.line_user_id, "staff_review", str(report.id))
+        else:
+            payload = readonly
+        await dispatch(Role.crew, Role.contractor, MessageType.progress_report, [payload], to=s.line_user_id)
+
+
+def _report_body_lines(report: CrewReport, project: Project, crew: Crew, milestone: Milestone | None) -> list[str]:
     stage = milestone.name if milestone else "(未判定階段)"
     body_lines = [
         f"🔔 {crew.name} 回報進度",
@@ -360,8 +398,14 @@ async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, 
     ]
     if report.note:
         body_lines.append(f"備註:{report.note}")
+    return body_lines
+
+
+def build_review_flex(report: CrewReport, project: Project, crew: Crew, milestone: Milestone | None) -> dict:
+    """統包審查卡(通過/通過並完成/退回)。verify_handler 送「下一件待審」時也用此重建。"""
+    body_lines = _report_body_lines(report, project, crew, milestone)
     rid = str(report.id)
-    flex = {
+    return {
         "type": "flex",
         "altText": f"{crew.name} 回報 {project.name} 進度,待驗證",
         "contents": {
@@ -386,27 +430,6 @@ async def _notify_staff(db: AsyncSession, report: CrewReport, project: Project, 
             },
         },
     }
-    # 唯讀版:設計師收得到進度通知,但審查/完工由統包負責,不放操作按鈕。
-    readonly = {
-        "type": "flex",
-        "altText": f"{crew.name} 回報 {project.name} 進度(僅通知)",
-        "contents": {
-            "type": "bubble",
-            "body": {
-                "type": "box", "layout": "vertical", "spacing": "sm",
-                "contents": [
-                    *[{"type": "text", "text": ln, "wrap": True, "size": "sm"} for ln in body_lines],
-                    {"type": "text", "text": "(審查與完工確認由統包負責)", "wrap": True,
-                     "size": "xs", "color": "#999999"},
-                ],
-            },
-        },
-    }
-    for s in staff:
-        # Map all active staff to Role.contractor so the crew->contractor lane delivers to
-        # both contractor and designer recipients (crew->designer is default-deny in policy).
-        payload = flex if s.role == StaffRole.contractor else readonly
-        await dispatch(Role.crew, Role.contractor, MessageType.progress_report, [payload], to=s.line_user_id)
 
 
 async def _finalize_report(db: AsyncSession, report: CrewReport, project: Project, crew: Crew, caption: str) -> None:

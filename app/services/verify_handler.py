@@ -15,7 +15,13 @@ from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
-from app.repositories.pending_comms import count_pending, peek_pending, pop_pending, set_pending
+from app.repositories.pending_comms import (
+    count_pending,
+    peek_pending,
+    pop_pending,
+    pop_pending_ref,
+    set_pending,
+)
 from app.services import line_push
 from app.services.comms_dispatch import dispatch
 from app.services.comms_policy import MessageType, Role
@@ -116,6 +122,30 @@ async def apply_reject_reason(db: AsyncSession, report: CrewReport, reason: str)
     )
 
 
+async def _next_review_msgs(db: AsyncSession, staff: StaffMember) -> list[dict]:
+    """排隊審查:送上隊首那件待審卡;已被他人/後台處理的過期件自動跳過並清出隊列。"""
+    if not staff.line_user_id:
+        return []
+    while True:
+        ref = await peek_pending(db, staff.line_user_id, "staff_review")
+        if not ref:
+            return []
+        report = await db.get(CrewReport, ref)
+        if report and report.status == CrewReportStatus.pending_review:
+            project = await db.get(Project, report.project_id) if report.project_id else None
+            crew = await db.get(Crew, report.crew_id)
+            if project and crew:
+                break
+        await pop_pending_ref(db, staff.line_user_id, "staff_review", ref)  # 過期/缺資料件
+    from app.services.crew_handler import build_review_flex  # 延遲載入避免循環引用
+    milestone = await db.get(Milestone, report.milestone_id) if report.milestone_id else None
+    remaining = await count_pending(db, staff.line_user_id, "staff_review")
+    return [
+        line_push.text_msg(f"📬 下一件待審(還有 {remaining} 件):"),
+        build_review_flex(report, project, crew, milestone),
+    ]
+
+
 async def handle_verify_postback(
     db: AsyncSession, staff: StaffMember, action: str, report_id: str
 ) -> list[dict]:
@@ -130,7 +160,12 @@ async def handle_verify_postback(
         if report.reviewed_by_staff_id:
             rb = await db.get(StaffMember, report.reviewed_by_staff_id)
             who = f"由 {rb.name} " if rb else ""
-        return [line_push.text_msg(f"這筆回報已{who}處理過({report.status.value})。")]
+        # 過期卡(已被他人/後台處理):從本人待審隊列移除,順帶送上下一件。
+        if staff.line_user_id:
+            await pop_pending_ref(db, staff.line_user_id, "staff_review", str(report.id))
+        out = [line_push.text_msg(f"這筆回報已{who}處理過({report.status.value})。")]
+        out += await _next_review_msgs(db, staff)
+        return out
 
     project = await db.get(Project, report.project_id) if report.project_id else None
     milestone = await db.get(Milestone, report.milestone_id) if report.milestone_id else None
@@ -189,7 +224,13 @@ async def handle_verify_postback(
             await _notify_owner(db, project, owner_msg)
         await _notify_crew(db, report, f"您回報的「{stage}」已通過 ✅,謝謝!", MessageType.dispatch_order)
         done = "並標記完成" if report.mark_completed else ""
-        return [line_push.text_msg(f"已通過{done}:{stage}。業主已收到通知。")]
+        # 排隊審查:清掉這件,送上下一件。
+        if staff.line_user_id:
+            await pop_pending_ref(db, staff.line_user_id, "staff_review", str(report.id))
+        pname = project.name if project else ""
+        out = [line_push.text_msg(f"已通過{done}:【{pname}】{stage}。業主已收到通知。")]
+        out += await _next_review_msgs(db, staff)
+        return out
 
     if action == "reject":
         # 先鎖定(防其他 Staff 重複處理),再等原因
@@ -199,6 +240,8 @@ async def handle_verify_postback(
         await db.commit()
         pname = project.name if project else ""
         if staff.line_user_id:
+            # 排隊審查:這件已處理(退回),移出待審;下一件等原因補完再送。
+            await pop_pending_ref(db, staff.line_user_id, "staff_review", str(report.id))
             # 排隊制:已有待補原因時,新退回排隊,請先補隊首那筆。
             n = await count_pending(db, staff.line_user_id, "staff_reject")
             await set_pending(db, staff.line_user_id, "staff_reject", str(report.id))
@@ -239,8 +282,10 @@ async def handle_staff_reject_reason(db: AsyncSession, staff: StaffMember, text:
     await apply_reject_reason(db, report, text)
     proj = await db.get(Project, report.project_id) if report.project_id else None
     out = [line_push.text_msg(f"已將退回原因轉達工班(【{proj.name if proj else ''}】)。")]
-    # 排隊制:還有待補原因 → 接著問下一筆。
+    # 排隊制:還有待補原因 → 接著問下一筆;原因全補完 → 送上下一件待審。
     if await count_pending(db, staff.line_user_id, "staff_reject") > 0:
         head = await _reject_head_label(db, staff.line_user_id)
         out.append(line_push.text_msg(f"📬 請繼續輸入{head}回報的退回原因。"))
+    else:
+        out += await _next_review_msgs(db, staff)
     return out

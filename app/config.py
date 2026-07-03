@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # Set SANITIZE_OWNER_MESSAGES=false for crew E2E tests or when Gemini key is absent.
     sanitize_owner_messages: bool = True
 
+    # --- Fragment merge ---
+    # Silence window (seconds) before buffered fragments are processed as one combined message.
+    fragment_merge_seconds: float = 8.0
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.services import comms_dispatch, crew_handler, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, verify_handler
+from app.services import comms_dispatch, crew_handler, fragment_buffer, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, verify_handler
 from app.services.line_push import text_msg
 
 logger = logging.getLogger("line_webhook")
@@ -43,6 +43,45 @@ def _verify_signature(body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(expected, signature)
 
 
+async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text: str, _flush_mode: bool = False) -> list[dict]:
+    """Dispatch an inbound text message to the appropriate handler.
+
+    When _flush_mode is True (called from fragment_buffer.flush_buffer), buffering
+    logic is skipped so the combined text is processed directly without re-buffering.
+    """
+    if not _flush_mode:
+        await fragment_buffer.flush_stale(db, line_user_id)
+        kind_pending = await fragment_buffer.is_bufferable(db, line_user_id)
+        if kind_pending:
+            await fragment_buffer.append(db, line_user_id, kind_pending, text)
+            fragment_buffer.schedule(line_user_id)
+            return []
+
+    if kind == "client":
+        lifecycle = await owner_binding.handle_owner_text(db, actor, line_user_id, text)
+        if lifecycle is not None:
+            return lifecycle
+        qa = await owner_qa.handle_owner_text(db, line_user_id, text)
+        if qa is not None:
+            return qa
+        reply = await line_handler.handle_line_message(line_user_id, text, db)
+        return [text_msg(reply)]
+    if kind == "crew":
+        return await crew_handler.handle_crew_text(db, actor, text)
+    if kind == "staff":
+        reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
+        if reason is not None:
+            return reason
+        answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
+        if answer is not None:
+            return answer
+        if text.strip().startswith("新增工班"):
+            return await crew_handler.staff_create_crew(db, text)
+        return [text_msg(onboarding.STAFF_GUIDE)]
+    # unknown → 綁定碼
+    return await crew_handler.try_bind(db, line_user_id, text)
+
+
 async def _route_message(db, kind, actor, event) -> list[dict]:
     msg = event.get("message", {})
     mtype = msg.get("type")
@@ -59,31 +98,7 @@ async def _route_message(db, kind, actor, event) -> list[dict]:
         return []  # 其他訊息型別(貼圖/位置…)Phase A 先略
     text = msg.get("text", "")
 
-    if kind == "client":
-        # 業主有待補問題(剛傳過照片)→ 當作提問轉設計師;否則走一般 Q&A
-        lifecycle = await owner_binding.handle_owner_text(db, actor, line_user_id, text)
-        if lifecycle is not None:
-            return lifecycle
-        qa = await owner_qa.handle_owner_text(db, line_user_id, text)
-        if qa is not None:
-            return qa
-        reply = await line_handler.handle_line_message(line_user_id, text, db)
-        return [text_msg(reply)]
-    if kind == "crew":
-        return await crew_handler.handle_crew_text(db, actor, text)
-    if kind == "staff":
-        # 1) 補退回原因 2) 回覆業主提問 3) 新增工班 4) 說明
-        reason = await verify_handler.handle_staff_reject_reason(db, actor, text)
-        if reason is not None:
-            return reason
-        answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
-        if answer is not None:
-            return answer
-        if text.strip().startswith("新增工班"):
-            return await crew_handler.staff_create_crew(db, text)
-        return [text_msg(onboarding.STAFF_GUIDE)]
-    # unknown → 綁定碼
-    return await crew_handler.try_bind(db, line_user_id, text)
+    return await route_text(db, kind, actor, line_user_id, text)
 
 
 async def _route_postback(db, kind, actor, event) -> list[dict]:

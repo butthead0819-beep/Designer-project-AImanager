@@ -89,12 +89,13 @@ def test_staff_guide_contains_examples():
 
 
 def test_staff_fallback_returns_staff_guide():
-    """line_webhook._route_message staff fallback must return the STAFF_GUIDE constant."""
-    import inspect, ast, textwrap
+    """line_webhook text routing staff fallback must return the STAFF_GUIDE constant."""
+    import inspect
 
-    src = inspect.getsource(line_webhook._route_message)
+    # Staff text routing lives in route_text (extracted from _route_message for buffering support)
+    src = inspect.getsource(line_webhook.route_text)
     assert "onboarding.STAFF_GUIDE" in src, (
-        "Staff fallback in _route_message must reference onboarding.STAFF_GUIDE"
+        "Staff fallback in route_text must reference onboarding.STAFF_GUIDE"
     )
 
 

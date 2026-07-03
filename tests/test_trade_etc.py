@@ -15,7 +15,7 @@ from app.models.pending_comms import PendingComm
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember, StaffRole
 from app.repositories.pending_comms import pop_pending, set_pending
-from app.services import line_push
+from app.services import line_push, llm_client
 from app.services.crew_handler import handle_crew_image, handle_crew_text
 from app.services.dashboard import trade_pct
 
@@ -192,7 +192,14 @@ async def test_chinese_form_parses_correctly(monkeypatch):
     async def _noop(to, messages):
         pass
 
+    async def _mock_parse(text):
+        # Regex: extract single number from common Chinese ETC phrases
+        import re
+        m = re.search(r"(\d{1,2})", text)
+        return int(m.group(1)) if m else None
+
     monkeypatch.setattr(line_push, "push_messages", _noop)
+    monkeypatch.setattr(llm_client, "parse_remaining_days", _mock_parse)
 
     try:
         _, project_id, crew_id, _ = await _seed_base()

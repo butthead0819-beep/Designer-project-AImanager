@@ -20,6 +20,8 @@ REPLY_PATTERN = re.compile(r"\breply_messages\s*\(")
 PUSH_ALLOWLIST = {
     "app/services/comms_dispatch.py",
     "app/services/line_push.py",
+    # fragment_buffer delivers delayed push replies (reply tokens are single-use; can't use reply_messages)
+    "app/services/fragment_buffer.py",
 }
 REPLY_ALLOWLIST = {
     "app/routers/line_webhook.py",

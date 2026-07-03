@@ -109,6 +109,18 @@ async def main():
         msgs = await verify_handler.handle_verify_postback(db, staff, "approve", str(report.id))
         check("已處理過提示", "處理過" in msgs[0]["text"])
 
+        # 原派工已被 approve_complete 設為 done；為讓 [7] 退回流程有一筆可回報的派工，
+        # 在此插入第二個案場(同業主)及一筆進行中派工。
+        p2 = Project(client_id=client.id, name="測試案-第二現場", address="台北市中山區")
+        db.add(p2); await db.flush()
+        db.add(Milestone(project_id=p2.id, name="泥作 / 砌磚", sort_order=0))
+        db.add(CrewAssignment(
+            project_id=p2.id, crew_id=crew.id, crew_name="林師傅",
+            category="泥作", date_start=date.today(), date_end=date.today() + timedelta(days=3),
+            status="in_progress",
+        ))
+        await db.commit()
+
         print("\n[7] 退回流程 + 原因轉達")
         msgs = await crew_handler.handle_crew_image(db, crew, "msgid-2", "")
         report2 = (await db.execute(

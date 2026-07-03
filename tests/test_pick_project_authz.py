@@ -78,7 +78,7 @@ async def _seed():
         db.add(staff)
         await db.flush()
 
-        # Only project_assigned has a today-covering assignment
+        # Only project_assigned has an assignment — project_unassigned has none
         assignment = CrewAssignment(
             project_id=project_assigned.id,
             crew_id=crew.id,
@@ -88,17 +88,6 @@ async def _seed():
             status="in_progress",
         )
         db.add(assignment)
-
-        # project_unassigned: assignment with dates that exclude today (past)
-        old_assignment = CrewAssignment(
-            project_id=project_unassigned.id,
-            crew_id=crew.id,
-            crew_name="PPAuthz Crew",
-            date_start=_D_START - timedelta(days=10),
-            date_end=_PAST_END,
-            status="done",
-        )
-        db.add(old_assignment)
 
         await db.commit()
         return crew.id, project_assigned.id, project_unassigned.id, assignment.id

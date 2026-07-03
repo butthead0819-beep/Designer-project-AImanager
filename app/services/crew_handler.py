@@ -97,6 +97,45 @@ async def _assignments_on(db: AsyncSession, crew_id, day: date) -> list[tuple[Cr
     return [(a, p) for a, p in rows]
 
 
+async def _reportable_assignments(db: AsyncSession, crew_id, today: date) -> list[tuple[CrewAssignment, Project]]:
+    """Open-window today: date_start null or <=today AND status != 'done'."""
+    rows = (
+        await db.execute(
+            select(CrewAssignment, Project)
+            .join(Project, CrewAssignment.project_id == Project.id)
+            .where(
+                CrewAssignment.crew_id == crew_id,
+                CrewAssignment.status != "done",
+                (CrewAssignment.date_start.is_(None)) | (CrewAssignment.date_start <= today),
+            )
+            .order_by(CrewAssignment.date_start)
+        )
+    ).all()
+    return [(a, p) for a, p in rows]
+
+
+async def _crew_all_assignments(db: AsyncSession, crew_id) -> list[tuple[CrewAssignment, Project]]:
+    """All assignments for crew (any window/status) for message selection."""
+    rows = (
+        await db.execute(
+            select(CrewAssignment, Project)
+            .join(Project, CrewAssignment.project_id == Project.id)
+            .where(CrewAssignment.crew_id == crew_id)
+            .order_by(CrewAssignment.date_start)
+        )
+    ).all()
+    return [(a, p) for a, p in rows]
+
+
+def _assignment_situation(assignment: CrewAssignment, today: date) -> str:
+    """Classify why an assignment is not reportable: 'done' | 'not_started' | 'open'."""
+    if assignment.status == "done":
+        return "done"
+    if assignment.date_start is not None and assignment.date_start > today:
+        return "not_started"
+    return "open"
+
+
 async def _match_assignment(db: AsyncSession, crew_id, project_id, day: date) -> CrewAssignment | None:
     """Mirror verify_handler._count_work_day matching for the ETC ask."""
     rows = (
@@ -198,6 +237,8 @@ async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict
             n = await llm_client.parse_remaining_days(text.strip())
             if n is not None:
                 assignment = await db.get(CrewAssignment, ref)
+                if assignment and assignment.status == "done":
+                    return [line_push.text_msg("這個工項已結案，不需要再回報進度了。")]
                 if assignment:
                     assignment.remaining_days = n
                     await db.commit()
@@ -330,10 +371,22 @@ async def _finalize_report(db: AsyncSession, report: CrewReport, project: Projec
 
 async def handle_crew_image(db: AsyncSession, crew: Crew, message_id: str, caption: str) -> list[dict]:
     """工班傳照片 → 判案場 → 建待驗證回報。圖片即時抓下上 R2(失敗退佔位圖)。"""
-    pairs = await _assignments_on(db, crew.id, date.today())
+    today = date.today()
+    pairs = await _reportable_assignments(db, crew.id, today)
 
     if not pairs:
-        return [line_push.text_msg("今天系統上沒有您的派工,請先向統包確認排程後再回報。")]
+        all_pairs = await _crew_all_assignments(db, crew.id)
+        if not all_pairs:
+            return [line_push.text_msg("今天系統上沒有您的派工,請先向統包確認排程後再回報。")]
+        not_started = [(a, p) for a, p in all_pairs if _assignment_situation(a, today) == "not_started"]
+        if not_started:
+            earliest_a, _ = min(not_started, key=lambda x: x[0].date_start)
+            cat = earliest_a.category or crew.category or "工班"
+            mmdd = earliest_a.date_start.strftime("%m/%d")
+            return [line_push.text_msg(f"您的『{cat}』預計 {mmdd} 才進場，還沒開工。")]
+        a0, _ = all_pairs[0]
+        cat = a0.category or crew.category or "工班"
+        return [line_push.text_msg(f"您的『{cat}』已結案，如需補報請洽統包。")]
 
     photo_url = await _store_line_image(message_id)
 
@@ -378,9 +431,22 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
     project = await db.get(Project, project_id)
     if not project:
         return [line_push.text_msg("找不到該案場。")]
-    pairs = await _assignments_on(db, crew.id, date.today())
+    today = date.today()
+    pairs = await _reportable_assignments(db, crew.id, today)
     if not any(p.id == project.id for _, p in pairs):
-        return [line_push.text_msg("您在這個案場沒有今日派工,無法回報。")]
+        all_pairs = await _crew_all_assignments(db, crew.id)
+        proj_assignments = [(a, p) for a, p in all_pairs if p.id == project.id]
+        if not proj_assignments:
+            return [line_push.text_msg("您在這個案場沒有今日派工,無法回報。")]
+        situations = [_assignment_situation(a, today) for a, _ in proj_assignments]
+        if "not_started" in situations:
+            a0 = next(a for a, _ in proj_assignments if _assignment_situation(a, today) == "not_started")
+            cat = a0.category or crew.category or "工班"
+            mmdd = a0.date_start.strftime("%m/%d")
+            return [line_push.text_msg(f"您的『{cat}』預計 {mmdd} 才進場，還沒開工。")]
+        a0, _ = proj_assignments[0]
+        cat = a0.category or crew.category or "工班"
+        return [line_push.text_msg(f"您的『{cat}』已結案，如需補報請洽統包。")]
     report.project_id = project.id
     await db.commit()
     await _finalize_report(db, report, project, crew, report.note or "")

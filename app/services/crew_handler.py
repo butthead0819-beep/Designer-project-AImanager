@@ -18,7 +18,7 @@ from app.models.crew import BindingStatus, Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
-from app.models.staff import StaffMember
+from app.models.staff import StaffMember, StaffRole
 from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push, llm_client, onboarding, owner_binding, r2_client
 from app.services.comms_dispatch import dispatch
@@ -118,6 +118,78 @@ async def _match_assignment(db: AsyncSession, crew_id, project_id, day: date) ->
     return None
 
 
+async def _warn_downstream_conflict(db: AsyncSession, assignment: CrewAssignment, remaining_days: int) -> None:
+    """Push schedule_conflict to project contractors when ETC finish collides with next trade start.
+
+    Defensive: all failures are swallowed so the crew reply is never affected.
+    """
+    try:
+        if not remaining_days or remaining_days <= 0:
+            return
+        # Reload after commit so non-PK attributes are not expired.
+        fresh = await db.get(CrewAssignment, assignment.id)
+        if fresh is None:
+            return
+        today = date.today()
+        projected_finish = today + timedelta(days=remaining_days)
+        nxt = (await db.execute(
+            select(CrewAssignment)
+            .where(
+                CrewAssignment.project_id == fresh.project_id,
+                CrewAssignment.id != fresh.id,
+                CrewAssignment.date_start.is_not(None),
+                CrewAssignment.date_start >= today,
+                CrewAssignment.status != "done",
+            )
+            .order_by(CrewAssignment.date_start)
+            .limit(1)
+        )).scalar_one_or_none()
+        if nxt is None or nxt.date_start is None:
+            return
+        if projected_finish <= nxt.date_start:
+            return
+        scoped = (await db.execute(
+            select(StaffMember)
+            .join(ProjectStaff, ProjectStaff.staff_id == StaffMember.id)
+            .where(
+                ProjectStaff.project_id == fresh.project_id,
+                StaffMember.role == StaffRole.contractor,
+                StaffMember.active.is_(True),
+                StaffMember.line_user_id.is_not(None),
+            )
+            .distinct()
+        )).scalars().all()
+        if scoped:
+            recipients = scoped
+        else:
+            recipients = (await db.execute(
+                select(StaffMember).where(
+                    StaffMember.role == StaffRole.contractor,
+                    StaffMember.active.is_(True),
+                    StaffMember.line_user_id.is_not(None),
+                )
+            )).scalars().all()
+        if not recipients:
+            return
+        cur = fresh.category or fresh.crew_name or "工班"
+        nxt_name = nxt.category or nxt.crew_name or "下一工班"
+        gap_days = (nxt.date_start - today).days
+        finish_mmdd = projected_finish.strftime("%m/%d")
+        start_mmdd = nxt.date_start.strftime("%m/%d")
+        msg = (
+            f"⚠ 排程提醒:「{cur}」班回報還要 {remaining_days} 天"
+            f"(預計 {finish_mmdd} 完成),但「{nxt_name}」預計 {start_mmdd} 進場"
+            f"({gap_days} 天後),可能撞期,請協調。"
+        )
+        for s in recipients:
+            await dispatch(
+                Role.system, Role.contractor, MessageType.schedule_conflict,
+                [line_push.text_msg(msg)], to=s.line_user_id,
+            )
+    except Exception:
+        logger.exception("_warn_downstream_conflict failed for assignment %s", getattr(assignment, "id", None))
+
+
 async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict]:
     """工班文字:查派工(今天/明天)或說明。"""
     if crew.line_user_id:
@@ -129,6 +201,10 @@ async def handle_crew_text(db: AsyncSession, crew: Crew, text: str) -> list[dict
                 if assignment:
                     assignment.remaining_days = n
                     await db.commit()
+                    try:
+                        await _warn_downstream_conflict(db, assignment, n)
+                    except Exception:
+                        logger.exception("conflict check raised for assignment %s", assignment.id)
                 if n == 0:
                     return [line_push.text_msg("收到，今天可完成，我更新進度了 👍")]
                 return [line_push.text_msg(f"收到，還要 {n} 天，我更新進度了 👍")]

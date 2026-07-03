@@ -107,6 +107,7 @@ class CrewAssignment(UUIDPrimaryKey, Timestamps, Base):
         String(20), default="scheduled", server_default="scheduled"
     )  # scheduled/in_progress/done
     actual_days: Mapped[int | None] = mapped_column(nullable=True)  # 實際施工天數(回報)
+    remaining_days: Mapped[int | None] = mapped_column(nullable=True)  # 工班自估剩餘天數(回報)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     project = relationship("Project", back_populates="crew_assignments")

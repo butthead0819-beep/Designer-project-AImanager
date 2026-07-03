@@ -82,14 +82,18 @@ def _planned_days(a) -> int | None:
 
 
 def trade_pct(a) -> int:
-    """工種完成度 = 實際 ÷ 預計(已完工=100、未開工=0;上限100)。"""
-    pd = _planned_days(a)
-    if not pd:
-        return 100 if a.status == "done" else 0
+    """工種完成度:done=100;有ETC估=actual/(actual+remaining)上限99;否則day-based fallback。"""
     if a.status == "done":
         return 100
-    if a.actual_days:
-        return min(99, round(a.actual_days / pd * 100))
+    rd = getattr(a, "remaining_days", None)
+    ad = a.actual_days
+    if ad and rd is not None:
+        return min(99, round(ad / (ad + rd) * 100))
+    pd = _planned_days(a)
+    if not pd:
+        return 0
+    if ad:
+        return min(99, round(ad / pd * 100))
     return 0
 
 

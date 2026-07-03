@@ -90,6 +90,14 @@ async def handle_owner_text(
             )
         ).scalar_one_or_none()
         if project is not None:
+            # A8: scope guard — refuse if the project already belongs to a different bound client
+            target_client = await db.get(Client, project.client_id)
+            if (
+                target_client is not None
+                and target_client.line_user_id is not None
+                and target_client.line_user_id != line_user_id
+            ):
+                return [line_push.text_msg("此案場已由其他帳號管理,如有疑問請聯繫設計公司。")]
             project.client_id = client.id
             project.owner_binding_code = None
             await db.commit()

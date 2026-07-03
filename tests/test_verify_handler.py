@@ -11,6 +11,7 @@ from app.models.client import Client
 from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import Milestone, Project
+from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember, StaffRole
 from app.services import line_push
 from app.services.verify_handler import apply_reject_reason, handle_verify_postback
@@ -21,6 +22,12 @@ _CREW_LINE_ID   = "U_vh_test_crew_001"
 _STAFF_LINE_ID  = "U_vh_test_staff_001"
 
 _CREW_LINE_ID_REJECT = "U_vh_test_crew_rej_001"
+
+# A7 scope-check IDs
+_A7_CLIENT_LINE   = "U_vh_test_a7_client_001"
+_A7_CREW_LINE     = "U_vh_test_a7_crew_001"
+_A7_STAFF_A_LINE  = "U_vh_test_a7_staff_a_001"  # assigned to project
+_A7_STAFF_B_LINE  = "U_vh_test_a7_staff_b_001"  # NOT assigned
 
 
 async def _cleanup() -> None:
@@ -172,3 +179,150 @@ async def test_reject_notice_fallback_stage(monkeypatch):
         assert "「」" not in text, f"Empty '「」' found in reject notice text: {text!r}"
     finally:
         await _cleanup_reject_fallback()
+
+
+async def _cleanup_a7() -> None:
+    await engine.dispose()
+    async with AsyncSessionLocal() as db:
+        crew = (await db.execute(select(Crew).where(Crew.line_user_id == _A7_CREW_LINE))).scalar_one_or_none()
+        if crew:
+            await db.execute(delete(CrewReport).where(CrewReport.crew_id == crew.id))
+            await db.execute(delete(Crew).where(Crew.id == crew.id))
+
+        client = (await db.execute(select(Client).where(Client.line_user_id == _A7_CLIENT_LINE))).scalar_one_or_none()
+        if client:
+            # Deleting projects cascades ProjectStaff rows
+            await db.execute(delete(Project).where(Project.client_id == client.id))
+            await db.execute(delete(Client).where(Client.id == client.id))
+
+        for staff_line in (_A7_STAFF_A_LINE, _A7_STAFF_B_LINE):
+            staff = (await db.execute(select(StaffMember).where(StaffMember.line_user_id == staff_line))).scalar_one_or_none()
+            if staff:
+                await db.execute(delete(StaffMember).where(StaffMember.id == staff.id))
+
+        await db.commit()
+
+
+async def test_a7_unassigned_staff_blocked(monkeypatch):
+    """A7: staff NOT in ProjectStaff for a project that HAS rows is refused; report stays pending."""
+    await _cleanup_a7()
+
+    push_calls: list = []
+
+    async def _recorder(to, messages):
+        push_calls.append({"to": to, "messages": messages})
+
+    monkeypatch.setattr(line_push, "push_messages", _recorder)
+
+    try:
+        async with AsyncSessionLocal() as db:
+            client = Client(name="VH A7 Client", line_user_id=_A7_CLIENT_LINE)
+            db.add(client)
+            await db.flush()
+
+            project = Project(client_id=client.id, name="VH A7 Project")
+            db.add(project)
+            await db.flush()
+
+            crew = Crew(name="VH A7 Crew", line_user_id=_A7_CREW_LINE)
+            db.add(crew)
+            await db.flush()
+
+            # staff_a IS assigned to the project
+            staff_a = StaffMember(name="VH A7 Staff A", role=StaffRole.contractor, line_user_id=_A7_STAFF_A_LINE)
+            db.add(staff_a)
+            await db.flush()
+            db.add(ProjectStaff(project_id=project.id, staff_id=staff_a.id, role=StaffRole.contractor))
+
+            # staff_b is NOT assigned
+            staff_b = StaffMember(name="VH A7 Staff B", role=StaffRole.contractor, line_user_id=_A7_STAFF_B_LINE)
+            db.add(staff_b)
+            await db.flush()
+
+            report = CrewReport(
+                project_id=project.id,
+                crew_id=crew.id,
+                photos=["https://example.com/a7.jpg"],
+                status=CrewReportStatus.pending_review,
+            )
+            db.add(report)
+            await db.commit()
+            report_id = str(report.id)
+
+        async with AsyncSessionLocal() as db:
+            staff_b_row = (
+                await db.execute(select(StaffMember).where(StaffMember.line_user_id == _A7_STAFF_B_LINE))
+            ).scalar_one()
+            result = await handle_verify_postback(db, staff_b_row, "approve", report_id)
+
+        assert any("不是您負責" in m.get("text", "") for m in result), (
+            f"Expected 不是您負責 refusal, got: {result}"
+        )
+
+        async with AsyncSessionLocal() as db:
+            rep = (await db.execute(select(CrewReport).where(CrewReport.id == report_id))).scalar_one()
+            assert rep.status == CrewReportStatus.pending_review, (
+                f"Report must stay pending_review but is {rep.status}"
+            )
+    finally:
+        await _cleanup_a7()
+
+
+async def test_a7_assigned_staff_approves(monkeypatch):
+    """A7: staff assigned via ProjectStaff can approve normally; report becomes approved."""
+    await _cleanup_a7()
+
+    push_calls: list = []
+
+    async def _recorder(to, messages):
+        push_calls.append({"to": to, "messages": messages})
+
+    monkeypatch.setattr(line_push, "push_messages", _recorder)
+
+    try:
+        async with AsyncSessionLocal() as db:
+            client = Client(name="VH A7 Client", line_user_id=_A7_CLIENT_LINE)
+            db.add(client)
+            await db.flush()
+
+            project = Project(client_id=client.id, name="VH A7 Project")
+            db.add(project)
+            await db.flush()
+
+            crew = Crew(name="VH A7 Crew", line_user_id=_A7_CREW_LINE)
+            db.add(crew)
+            await db.flush()
+
+            staff_a = StaffMember(name="VH A7 Staff A", role=StaffRole.contractor, line_user_id=_A7_STAFF_A_LINE)
+            db.add(staff_a)
+            await db.flush()
+            db.add(ProjectStaff(project_id=project.id, staff_id=staff_a.id, role=StaffRole.contractor))
+            await db.flush()
+
+            report = CrewReport(
+                project_id=project.id,
+                crew_id=crew.id,
+                photos=["https://example.com/a7b.jpg"],
+                status=CrewReportStatus.pending_review,
+            )
+            db.add(report)
+            await db.commit()
+            report_id = str(report.id)
+
+        async with AsyncSessionLocal() as db:
+            staff_a_row = (
+                await db.execute(select(StaffMember).where(StaffMember.line_user_id == _A7_STAFF_A_LINE))
+            ).scalar_one()
+            result = await handle_verify_postback(db, staff_a_row, "approve", report_id)
+
+        assert any("已通過" in m.get("text", "") for m in result), (
+            f"Expected 已通過 confirmation, got: {result}"
+        )
+
+        async with AsyncSessionLocal() as db:
+            rep = (await db.execute(select(CrewReport).where(CrewReport.id == report_id))).scalar_one()
+            assert rep.status == CrewReportStatus.approved, (
+                f"Report must be approved but is {rep.status}"
+            )
+    finally:
+        await _cleanup_a7()

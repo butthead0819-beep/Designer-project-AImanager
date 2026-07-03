@@ -15,9 +15,9 @@
 
 **核心結論**：`CrewAssignment` 這張「每案指定工種由哪個工班做」的對照表，**就是工班授權的唯一真相來源**。要「A工班只能做X案」→ 在X案派工表放「工種→A工班」、Y案不放即可；A工班仍能接Z案（彈性），但碰不了沒派工的案（安全）。
 
-## 二、兩個授權維度
+## 二、三道授權閘門（空間 × 時間 × 角色動作）
 
-工班的每個動作都要同時通過**空間**與**時間**兩道閘門：
+每個動作要同時通過三關。前兩關（空間、時間）主要約束**工班**；第三關（角色動作）約束**內部 staff**——同樣掛在案上的統包與設計師，能做的動作不同。
 
 ### 空間：哪個案（CrewAssignment 存在）
 - 回報照片、選案場、更新進度，都必須該案有**該工班的派工**。
@@ -30,31 +30,55 @@
   - 已完成 → 「已結案，如需補報請洽統包」；連 ETC（還要幾天）也擋。
 - 案件存續時間 >> 個別工種窗口，所以工種在自己窗口外，無法再更新進度到仍 open 的案件。
 
-## 三、紅隊演練驗證（break_sim.py，17 攻擊全防）
+### 角色動作：誰能做這個動作（同案 staff 的職權分權）
+
+掛在同一案的統包與設計師，通過空間+時間關後，**能做的動作仍不同**——身分是本案 staff 還不夠，要看**角色**：
+
+| 動作 | 統包 contractor | 設計師 designer |
+|---|---|---|
+| 收工班回報通知 | ✅ 完整卡（含按鈕） | ✅ **唯讀卡**（無按鈕） |
+| 審查 / 退回 / 通過並標記完成 | ✅ | ❌ 「由統包負責」 |
+| 回答業主提問 | ✅（被轉來時） | ✅ |
+| 收業主提問 | 無設計師時直接落統包 | ✅ 預設收件人，附「轉統包」鈕 |
+
+**設計師的參與方式**：（1）收進度**唯讀通知**（看得到、不經手審查）；（2）回答業主的**設計提問**；（3）圖面說明對統包走**線下**（政策維持 default-deny，機器人不當內部群）。工程時程類問題若誤落設計師，一鍵「轉統包」把回覆責任轉移給本案統包。
+
+## 三、紅隊演練驗證
+
+### 第一輪（break_sim.py，17 攻擊，資源層 × 時間層）
 
 | # | 攻擊 | 結果 |
 |---|---|---|
-| A1–A2 | 綁定碼重用 / 大小寫容錯 | ✅ 擋 / 容錯 |
-| A3–A5 | ETC 指向已刪、負/超大天數、碎片洪水 | ✅ 不崩、不寫壞值 |
-| A6 | ETC 待答中夾雜訊息 | ✅ 緩衝合併 |
+| A1–A6 | 綁定碼重用/容錯、ETC 指向已刪、負/超大天數、碎片洪水、待答夾雜 | ✅ 擋 / 優雅處理 |
 | **A7** | 非本案統包審查別案回報 | ✅ 修補（ProjectStaff 檢查） |
 | **A8** | 業主用碼把他人案場搬走 | ✅ 修補（已綁業主拒絕重指） |
 | A9–A12 | 重複審查 / 解綁不緩衝 / 空白emoji / 工班→業主護欄 | ✅ 全擋 |
 | **A13** | 工班偽造 pick_project 掛到沒派工的案 | ✅ 修補（CrewAssignment 檢查） |
-| **A14** | 已結案工種回報 | ✅ 修補（窗口右邊界） |
-| **A15** | 未開工工種回報 | ✅ 修補（窗口左邊界） |
+| **A14** / **A15** | 已結案 / 未開工工種回報 | ✅ 修補（窗口右／左邊界） |
 
-粗體＝本輪演練發現並修補的**資源層授權漏洞**，共同特徵：系統原本信任「角色」（你是統包／業主／工班），卻沒驗證「你與**這個案場 / 這個時間**的關係」。
+### 第二輪（break_sim2.py，時間 × 空間 × 工班 × 角色矩陣）
+
+| # | 攻擊 / 接縫 | 結果 |
+|---|---|---|
+| **B1** | 設計師（本案 ProjectStaff）核准並標記工程完工 | ✅ 修補（**審查鎖 contractor 角色**，設計師唯讀） |
+| **B2** | 同一 staff 同時持 `staff_reject`+`designer_answer`，回覆被錯路由 | ✅ 修補（依 `created_at` 最新 pending 優先） |
+| **B3** | 無設計師的案，業主提問變無人通知的死信 | ✅ 修補（改落本案統包，不再假承諾） |
+| **B4** | 業主工程時程問題一律落設計師，無法轉統包 | ✅ 改善（提問卡加「轉統包」鈕＋轉移回覆責任） |
+| B5–B7 | `date_start`=NULL 健壯性、延工仍可回報、跨工班隔離 | ✅ 皆正確 |
+
+兩輪共同教訓，也是本模型的核心：**role-level（你是統包）→ resource-level（你是這案的統包）→ time-level（現在是施工期）→ action-level（你這角色能做這動作）**，四層缺一，就會有「信任角色卻沒驗證關係」的漏洞。
 
 ## 四、實作位置（供維護）
 
-- 空間閘門：`crew_handler._assignments_on` / `_reportable_assignments` / `_match_assignment`；`handle_crew_image`、`handle_pick_project` 入口。
-- 時間閘門：`crew_handler._reportable_assignments`（`date_start<=today AND status!='done'`）、`_assignment_situation`（open/not_started/done 分類，決定訊息）；ETC 寫入前檢查 `status=='done'`。
-- 統包/設計師：`verify_handler.handle_verify_postback` 開頭的 `ProjectStaff` 成員檢查（無 ProjectStaff→相容放行）。
-- 業主：`owner_binding.try_owner_bind` / `handle_owner_text` 的 client 綁定衝突檢查。
-- 回歸閘：`break_sim.py`（17 攻擊）＋ `flow_sim.py`（32 正向流程），改任何訊息邏輯後重跑。
+- 空間閘門：`crew_handler._reportable_assignments` / `_match_assignment`；`handle_crew_image`、`handle_pick_project` 入口。
+- 時間閘門：`crew_handler._reportable_assignments`（`date_start<=today AND status!='done'`）、`_assignment_situation`（open/not_started/done 分類）；ETC 寫入前檢查 `status=='done'`。
+- 資源層（案↔人）：`verify_handler.handle_verify_postback` 的 `ProjectStaff` 成員檢查（無 ProjectStaff→相容放行）。
+- **角色動作層**：`verify_handler` 開頭 `staff.role == contractor` 守衛；`crew_handler._notify_staff` 對設計師發唯讀卡；`owner_qa.forward_to_contractor` 轉統包；`line_webhook` staff 分支用 `newest_pending_kind` 消歧雙 pending。
+- 業主：`owner_binding` 的 client 綁定衝突檢查。
+- 回歸閘：`break_sim.py`（17）＋`break_sim2.py`（9）＋`flow_sim.py`（正向流程），改任何訊息邏輯後重跑。
 
 ## 五、未採用的替代方案
 
 - **把工班身分綁死單案**（每案一個 crew 身分）：否決。工班可同時接多案（時間不撞），綁死身分要重複建號、更難管；用 `CrewAssignment` 對照表已達到同等安全且保留彈性。
-- **設計師↔統包經機器人溝通**：否決。內部協調走線下；政策矩陣維持 default-deny，避免機器人變成內部群組。
+- **設計師↔統包經機器人自由溝通**：否決。內部協調走線下；政策維持 default-deny，避免機器人變成內部群組。唯一例外：承載**業主原生提問**的「轉統包」，因源自業主、非內部閒聊，故開放。
+- **LLM 內容分類自動分流業主提問**：暫不採用。多一次 LLM 呼叫且可能誤判；改用設計師手動「轉統包」按鈕，人為判斷更可靠。

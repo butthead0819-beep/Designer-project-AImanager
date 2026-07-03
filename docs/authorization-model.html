@@ -89,8 +89,8 @@
     <p style="color:#7c2d12">在 X 案的派工表放「工種 → A工班」，Y 案不放即可。A工班仍能接 Z 案（彈性），但碰不了沒派工的案（安全）。<b>不需要把身分綁死單案</b> —— <code>CrewAssignment</code> 對照表就是工班授權的唯一真相。</p>
   </div>
 
-  <h2>兩道閘門：空間 × 時間</h2>
-  <p class="lead">工班的每個動作都要同時通過這兩關。</p>
+  <h2>三道閘門：空間 × 時間 × 角色動作</h2>
+  <p class="lead">前兩關（空間、時間）約束工班；第三關（角色動作）約束內部 staff——同案的統包與設計師能做的動作不同。</p>
   <div class="dims">
     <div class="dim"><h3>🗺️ 空間：哪個案</h3>
       <div style="font-size:13.5px;color:var(--muted)">該案是否有<b>該工班的派工</b>（CrewAssignment）</div>
@@ -124,8 +124,32 @@
     </div>
   </div>
 
+  <div class="principle" style="background:var(--designer-bg);border-color:#ddd6fe">
+    <b style="color:#5b21b6">🔑 角色動作分權：誰能做這個動作</b>
+    <p style="color:#4c1d95">掛在同一案的統包與設計師，通過空間+時間關後，<u>能做的動作仍不同</u>——身分是本案 staff 還不夠，要看<b>角色</b>。</p>
+  </div>
+  <table>
+    <thead><tr><th>動作</th><th><span class="pill p-contractor">🧰 統包</span></th><th><span class="pill p-designer">✏️ 設計師</span></th></tr></thead>
+    <tbody>
+      <tr><td>收工班回報通知</td><td class="ok">✅ 完整卡（含按鈕）</td><td class="ok">✅ 唯讀卡（無按鈕）</td></tr>
+      <tr><td>審查 / 退回 / 通過並標記完成</td><td class="ok">✅</td><td class="no">❌ 「由統包負責」</td></tr>
+      <tr><td>回答業主提問</td><td class="ok">✅（被轉來時）</td><td class="ok">✅</td></tr>
+      <tr><td>收業主提問</td><td>無設計師時直接落統包</td><td class="ok">✅ 預設收件人＋「轉統包」鈕</td></tr>
+    </tbody>
+  </table>
+  <div class="dim" style="margin:8px 0">
+    <h3>✏️ 設計師怎麼參與工程進度？</h3>
+    <ul>
+      <li><b>收進度唯讀通知</b>：看得到現場回報，但審查/完工由統包經手。</li>
+      <li><b>回答業主的設計提問</b>：業主拍照+提問 → 預設先到設計師。</li>
+      <li><b>圖面說明給統包走線下</b>：政策 default-deny，機器人不當內部群。</li>
+      <li><b>工程時程問題一鍵「轉統包」</b>：把回覆責任轉移給本案統包。</li>
+    </ul>
+  </div>
+
   <h2>紅隊演練驗證</h2>
-  <p class="lead"><code>break_sim.py</code> 共 17 種攻擊全數被擋（粗體＝本輪發現並修補的資源／時間層漏洞）。</p>
+  <p class="lead">兩輪演練，共同教訓：<b>role-level → resource-level → time-level → action-level</b>，四層缺一就有「信任角色卻沒驗證關係」的漏洞。</p>
+  <p class="lead" style="margin-bottom:4px"><b>第一輪</b> <code>break_sim.py</code> · 17 攻擊（資源層 × 時間層），粗體＝發現並修補。</p>
   <table>
     <thead><tr><th>#</th><th>攻擊</th><th>結果</th></tr></thead>
     <tbody>
@@ -134,8 +158,18 @@
       <tr><td><b>A8</b></td><td>業主用碼把他人案場搬走</td><td class="ok">✅ 修補 <span class="fix">已綁業主拒絕重指</span></td></tr>
       <tr><td>A9–A12</td><td>重複審查 / 解綁不緩衝 / 空白emoji / 工班→業主護欄</td><td class="ok">✅ 全擋</td></tr>
       <tr><td><b>A13</b></td><td>工班偽造 pick_project 掛到沒派工的案</td><td class="ok">✅ 修補 <span class="fix">CrewAssignment 檢查</span></td></tr>
-      <tr><td><b>A14</b></td><td>已結案工種回報</td><td class="ok">✅ 修補 <span class="fix">窗口右邊界</span></td></tr>
-      <tr><td><b>A15</b></td><td>未開工工種回報</td><td class="ok">✅ 修補 <span class="fix">窗口左邊界</span></td></tr>
+      <tr><td><b>A14 / A15</b></td><td>已結案 / 未開工工種回報</td><td class="ok">✅ 修補 <span class="fix">窗口右／左邊界</span></td></tr>
+    </tbody>
+  </table>
+  <p class="lead" style="margin:18px 0 4px"><b>第二輪</b> <code>break_sim2.py</code> · 時間 × 空間 × 工班 × <b>角色</b>矩陣。</p>
+  <table>
+    <thead><tr><th>#</th><th>攻擊 / 接縫</th><th>結果</th></tr></thead>
+    <tbody>
+      <tr><td><b>B1</b></td><td>設計師（本案 staff）核准並標記工程完工</td><td class="ok">✅ 修補 <span class="fix">審查鎖統包角色</span></td></tr>
+      <tr><td><b>B2</b></td><td>同人同時持退回+待回覆，回覆被錯路由</td><td class="ok">✅ 修補 <span class="fix">最新 pending 優先</span></td></tr>
+      <tr><td><b>B3</b></td><td>無設計師的案，業主提問變無人通知死信</td><td class="ok">✅ 修補 <span class="fix">改落本案統包</span></td></tr>
+      <tr><td><b>B4</b></td><td>業主工程時程問題無法轉統包</td><td class="ok">✅ 改善 <span class="fix">轉統包按鈕</span></td></tr>
+      <tr><td>B5–B7</td><td>NULL 進場日健壯性、延工仍可回報、跨工班隔離</td><td class="ok">✅ 皆正確</td></tr>
     </tbody>
   </table>
 
@@ -143,13 +177,14 @@
   <table>
     <tbody>
       <tr><td><b>把工班身分綁死單案</b>（每案一個 crew 身分）</td><td class="no">否決</td><td>工班可同時接多案；綁死身分要重複建號、更難管。<code>CrewAssignment</code> 已達同等安全且保留彈性。</td></tr>
-      <tr><td><b>設計師↔統包經機器人溝通</b></td><td class="no">否決</td><td>內部協調走線下；政策維持 default-deny，避免機器人變成內部群組。</td></tr>
+      <tr><td><b>設計師↔統包經機器人自由溝通</b></td><td class="no">否決</td><td>內部協調走線下，維持 default-deny。唯一例外：承載<b>業主原生提問</b>的「轉統包」——源自業主、非內部閒聊，故開放。</td></tr>
+      <tr><td><b>LLM 內容分類自動分流業主提問</b></td><td class="no">暫不採用</td><td>多一次 LLM 呼叫且可能誤判；改用設計師手動「轉統包」按鈕，人為判斷更可靠。</td></tr>
     </tbody>
   </table>
 
   <footer>
-    對應原始碼:crew_handler（空間+時間閘門）、verify_handler（ProjectStaff）、owner_binding（client 衝突）。<br>
-    回歸閘:break_sim.py（17 攻擊）＋ flow_sim.py（32 流程）。 Design Trust · 2026
+    對應原始碼:crew_handler（空間+時間閘門、唯讀卡）、verify_handler（ProjectStaff＋角色守衛）、owner_qa（轉統包）、line_webhook（雙 pending 消歧）、owner_binding（client 衝突）。<br>
+    回歸閘:break_sim.py（17）＋ break_sim2.py（9）＋ flow_sim.py（正向流程）。 Design Trust · 2026
   </footer>
 
 </div>

@@ -89,7 +89,7 @@ def trade_pct(a) -> int:
     if a.status == "done":
         return 100
     if a.actual_days:
-        return min(100, round(a.actual_days / pd * 100))
+        return min(99, round(a.actual_days / pd * 100))
     return 0
 
 

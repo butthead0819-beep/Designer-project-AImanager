@@ -6,12 +6,13 @@
 import logging
 from datetime import date, datetime, timezone
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.client import Client
 from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
-from app.models.project import Milestone, Project
+from app.models.project import CrewAssignment, Milestone, Project
 from app.models.staff import StaffMember
 from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
@@ -35,6 +36,67 @@ async def _notify_crew(db: AsyncSession, report: CrewReport, text: str, message_
     crew = await db.get(Crew, report.crew_id)
     if crew and crew.line_user_id:
         await dispatch(Role.contractor, Role.crew, message_type, [line_push.text_msg(text)], to=crew.line_user_id)
+
+
+async def _count_work_day(db: AsyncSession, report: CrewReport) -> CrewAssignment | None:
+    """Count one work day on the matching CrewAssignment for this report.
+
+    Finds the assignment whose date range covers the report's work date (report.created_at.date()),
+    falling back to the single not-done assignment if no range covers it.  Increments actual_days
+    only for the FIRST approved report of that project+crew on that work date (dedupe via DB
+    query).  Returns the matched assignment (possibly unchanged on dedupe), or None.  Never raises.
+    """
+    try:
+        await db.refresh(report)
+        if not report.project_id or not report.crew_id:
+            return None
+        work_date = report.created_at.date() if report.created_at else None
+        if not work_date:
+            return None
+
+        assignments = (
+            await db.execute(
+                select(CrewAssignment).where(
+                    CrewAssignment.project_id == report.project_id,
+                    CrewAssignment.crew_id == report.crew_id,
+                )
+            )
+        ).scalars().all()
+        if not assignments:
+            return None
+
+        matched = next(
+            (a for a in assignments
+             if a.date_start and a.date_end and a.date_start <= work_date <= a.date_end),
+            None,
+        )
+        if matched is None:
+            not_done = [a for a in assignments if a.status != "done"]
+            matched = not_done[0] if len(not_done) == 1 else None
+        if matched is None:
+            return None
+
+        other_approved = (
+            await db.execute(
+                select(CrewReport).where(
+                    CrewReport.project_id == report.project_id,
+                    CrewReport.crew_id == report.crew_id,
+                    CrewReport.status == CrewReportStatus.approved,
+                    CrewReport.id != report.id,
+                )
+            )
+        ).scalars().all()
+        same_day = [r for r in other_approved if r.created_at and r.created_at.date() == work_date]
+
+        if not same_day:
+            matched.actual_days = (matched.actual_days or 0) + 1
+            if matched.status == "scheduled":
+                matched.status = "in_progress"
+
+        return matched
+    except Exception:
+        logger.exception("_count_work_day failed silently")
+        return None
 
 
 async def apply_reject_reason(db: AsyncSession, report: CrewReport, reason: str) -> None:
@@ -83,12 +145,25 @@ async def handle_verify_postback(
                 milestone.notified_at = datetime.now(timezone.utc)
         await db.commit()
 
+        # Count work day + set done on approve_complete (defensive — never aborts notifications)
+        matched = await _count_work_day(db, report)
+        if matched is not None:
+            if action == "approve_complete":
+                matched.status = "done"
+            try:
+                await db.commit()
+            except Exception:
+                logger.exception("assignment update commit failed silently")
+
         # ★ 唯一推播業主的出口 — system→client milestone_notice is allowed and sends
         if project:
             verb = "完成" if report.mark_completed else "有新進度"
-            await _notify_owner(
-                db, project, f"您的案場「{project.name}」{stage} {verb}了,附現場照片 {len(report.photos)} 張。"
-            )
+            owner_msg = f"您的案場「{project.name}」{stage} {verb}了,附現場照片 {len(report.photos)} 張。"
+            if not report.mark_completed and matched is not None:
+                if matched.date_start and matched.date_end and matched.actual_days:
+                    pd = (matched.date_end - matched.date_start).days + 1
+                    owner_msg += f"(第 {matched.actual_days} 天／預計 {pd} 天)"
+            await _notify_owner(db, project, owner_msg)
         await _notify_crew(db, report, f"您回報的「{stage}」已通過 ✅,謝謝!", MessageType.dispatch_order)
         done = "並標記完成" if report.mark_completed else ""
         return [line_push.text_msg(f"已通過{done}:{stage}。業主已收到通知。")]

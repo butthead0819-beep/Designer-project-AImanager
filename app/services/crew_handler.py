@@ -378,6 +378,9 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
     project = await db.get(Project, project_id)
     if not project:
         return [line_push.text_msg("找不到該案場。")]
+    pairs = await _assignments_on(db, crew.id, date.today())
+    if not any(p.id == project.id for _, p in pairs):
+        return [line_push.text_msg("您在這個案場沒有今日派工,無法回報。")]
     report.project_id = project.id
     await db.commit()
     await _finalize_report(db, report, project, crew, report.note or "")

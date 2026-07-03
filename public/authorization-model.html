@@ -3,188 +3,204 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Design Trust — 角色授權模型</title>
+<title>Design Trust — 誰能做什麼</title>
 <style>
   :root{
     --client:#2563eb; --client-bg:#eff6ff;
     --designer:#7c3aed; --designer-bg:#f5f3ff;
     --contractor:#059669; --contractor-bg:#ecfdf5;
     --crew:#ea580c; --crew-bg:#fff7ed;
-    --system:#475569; --system-bg:#f1f5f9;
     --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
     font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
-    line-height:1.65;-webkit-font-smoothing:antialiased}
-  .wrap{max-width:900px;margin:0 auto;padding:32px 20px 64px}
+    line-height:1.7;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:760px;margin:0 auto;padding:32px 20px 64px}
   header.hero{text-align:center;padding:24px 0 6px}
   .hero h1{font-size:28px;margin:0 0 6px;letter-spacing:-.5px}
   .hero p{color:var(--muted);margin:0;font-size:15.5px}
   .tag{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);
     border-radius:999px;padding:3px 12px;margin-bottom:14px;background:#fff}
-  h2{font-size:20px;margin:38px 0 6px;padding-bottom:8px;border-bottom:2px solid var(--line)}
-  .lead{color:var(--muted);margin:2px 0 16px;font-size:15px}
-  .principle{margin:18px 0;border:1px solid #c7d2fe;background:#eef2ff;border-radius:14px;padding:16px 18px}
-  .principle b{color:#3730a3}
-  .principle p{margin:4px 0 0;color:#312e81;font-size:15px}
 
-  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);
-    border-radius:14px;overflow:hidden;font-size:14.5px;margin:8px 0}
-  th,td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
-  thead th{background:#f8fafc;color:var(--muted);font-weight:600;font-size:13px}
-  tr:last-child td{border-bottom:none}
-  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:700;white-space:nowrap}
-  .p-client{background:var(--client-bg);color:var(--client)} .p-designer{background:var(--designer-bg);color:var(--designer)}
-  .p-contractor{background:var(--contractor-bg);color:var(--contractor)} .p-crew{background:var(--crew-bg);color:var(--crew)}
-  code{background:#f1f5f9;padding:1px 6px;border-radius:5px;font-size:12.5px}
-  .ok{color:#059669;font-weight:700} .no{color:#dc2626;font-weight:700}
-  .fix{background:#fffbeb;color:#b45309;border:1px solid #fde68a;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;white-space:nowrap}
+  .intro{margin:22px 0;border:1px solid #c7d2fe;background:#eef2ff;border-radius:14px;padding:18px 20px}
+  .intro b{color:#3730a3;font-size:16px}
+  .intro p{margin:6px 0 0;color:#312e81;font-size:15px}
 
-  /* two-dimension cards */
-  .dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;margin:8px 0}
-  .dim{border:1px solid var(--line);border-radius:14px;background:#fff;padding:16px 18px}
-  .dim h3{margin:0 0 4px;font-size:16px}
-  .dim ul{margin:8px 0 0;padding-left:18px;font-size:14px}
-  .dim li{margin:3px 0}
+  details.role{border:1px solid var(--line);border-radius:14px;background:#fff;margin:14px 0;overflow:hidden}
+  details.role summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:12px;
+    padding:16px 18px;font-size:17px;font-weight:700;user-select:none}
+  details.role summary::-webkit-details-marker{display:none}
+  details.role summary .arrow{margin-left:auto;color:var(--muted);font-size:13px;transition:transform .2s}
+  details.role[open] summary .arrow{transform:rotate(90deg)}
+  .badge{display:inline-flex;align-items:center;gap:6px;padding:4px 12px;border-radius:999px;font-size:14px}
+  .b-client{background:var(--client-bg);color:var(--client)}
+  .b-crew{background:var(--crew-bg);color:var(--crew)}
+  .b-contractor{background:var(--contractor-bg);color:var(--contractor)}
+  .b-designer{background:var(--designer-bg);color:var(--designer)}
+  summary .hint{font-weight:400;font-size:13px;color:var(--muted)}
+  .body{padding:0 18px 18px;border-top:1px solid var(--line)}
+  .body h4{margin:16px 0 6px;font-size:14.5px;display:flex;align-items:center;gap:6px}
+  .body ul{margin:4px 0 0;padding-left:20px;font-size:14.5px}
+  .body li{margin:6px 0}
+  .body li b{font-weight:600}
+  .quote{background:#f8fafc;border-left:3px solid var(--line);border-radius:0 8px 8px 0;
+    padding:8px 12px;margin:8px 0;font-size:13.5px;color:var(--muted)}
+  .limit li::marker{color:#dc2626}
+  .how li::marker{color:#059669}
 
-  /* open-window timeline */
-  .win{border:1px solid var(--line);border-radius:14px;background:#fff;padding:20px 18px 14px;margin:10px 0}
-  .bar{position:relative;height:44px;border-radius:10px;margin:26px 0 30px;
-    background:linear-gradient(90deg,#f1f5f9 0 18%,#ecfdf5 18% 74%,#fff7ed 74% 88%,#fef2f2 88% 100%)}
-  .bar .seg{position:absolute;top:-22px;font-size:12px;color:var(--muted);transform:translateX(-50%)}
-  .bar .mid{top:14px;font-weight:700;color:#065f46;transform:translateX(-50%);font-size:13px}
+  /* 工班時間窗口(白話版) */
+  .win{border:1px solid var(--line);border-radius:12px;background:#fff;padding:16px 16px 10px;margin:14px 0 4px}
+  .win .t{font-size:13.5px;font-weight:700;margin-bottom:2px}
+  .bar{position:relative;height:38px;border-radius:9px;margin:24px 0 26px;
+    background:linear-gradient(90deg,#f1f5f9 0 20%,#ecfdf5 20% 78%,#fef2f2 78% 100%)}
+  .bar .seg{position:absolute;top:-20px;font-size:12px;color:var(--muted);transform:translateX(-50%)}
+  .bar .mid{top:11px;font-weight:700;color:#065f46;transform:translateX(-50%);font-size:12.5px}
   .bar .edge{position:absolute;top:0;bottom:0;width:2px;background:#94a3b8}
-  .bar .lo{position:absolute;bottom:-24px;font-size:11.5px;transform:translateX(-50%)}
-  footer{margin-top:40px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
+  .bar .lo{position:absolute;bottom:-22px;font-size:11px;transform:translateX(-50%);white-space:nowrap}
+
+  .whyblock{margin:26px 0;border:1px solid #fde68a;background:#fffbeb;border-radius:14px;padding:16px 20px}
+  .whyblock b{color:#92400e}
+  .whyblock p{margin:6px 0 0;color:#78350f;font-size:14.5px}
+  footer{margin-top:36px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:16px}
 </style>
 </head>
 <body>
 <div class="wrap">
 
   <header class="hero">
-    <div class="tag">Design Trust · 角色授權模型</div>
-    <h1>誰能碰哪個案、在什麼時候</h1>
-    <p>一次紅隊演練引出的架構原則與三角色授權設計（空間 × 時間）。</p>
+    <div class="tag">Design Trust · 使用權限說明</div>
+    <h1>誰能做什麼、什麼時候能做</h1>
+    <p>找到你的角色，展開看怎麼用、有什麼限制。</p>
   </header>
 
-  <div class="principle">
-    <b>核心原則</b>
-    <p>信任「角色」不夠 —— 要驗證「角色與<u>這個案場</u>、<u>這個時間點</u>的關係」。<br>
-    role-level 檢查（你是統包／業主／工班）容易做對；resource-level（你是<i>這個案</i>的統包嗎）與 time-level（現在是這工種的施工期嗎）才是易漏點。</p>
+  <div class="intro">
+    <b>這一頁在說什麼？</b>
+    <p>工地訊息都經過同一位 Line 機器人。為了不讓訊息傳錯人、案場資料被外人碰到，
+    每個人<u>只能碰自己的案場、在自己的施工期間、做自己職責內的事</u>。
+    這頁把每個角色「能做的」與「做不了的」講清楚——如果機器人擋了你，不是壞掉，是照規則。</p>
   </div>
 
-  <h2>三種角色，三種授權模型</h2>
-  <p class="lead">授權不是一刀切；取決於角色本質是「單案」還是「跨案」。</p>
-  <table>
-    <thead><tr><th>角色</th><th>身分本質</th><th>授權綁在哪</th><th>為什麼</th></tr></thead>
-    <tbody>
-      <tr><td><span class="pill p-client">🏠 業主</span></td><td>一人一案（可多案，各自獨立）</td><td><code>Project.client_id</code><br>案件綁定</td><td>業主天生屬於某案；綁定碼一碼一案</td></tr>
-      <tr><td><span class="pill p-crew">👷 工班</span></td><td>全域身分、流動、<b>可同時多案</b>（時間不撞）</td><td><code>CrewAssignment</code><br>案 × 工種 × 工班 × 日期</td><td>外部流動人力；不綁死身分，授權來自「這案有沒有你的派工」</td></tr>
-      <tr><td><span class="pill p-contractor">🧰 統包</span> <span class="pill p-designer">✏️ 設計師</span></td><td>公司內部、<b>本質跨案</b></td><td><code>ProjectStaff</code><br>案 × 人 × 角色 ＋ 動作檢查</td><td>一人管多案；綁死單案反而要建 N 個身分、更難管</td></tr>
-    </tbody>
-  </table>
-  <div class="principle" style="background:#fff7ed;border-color:#fed7aa">
-    <b style="color:#9a3412">「A工班只能做 X 案」怎麼實作？</b>
-    <p style="color:#7c2d12">在 X 案的派工表放「工種 → A工班」，Y 案不放即可。A工班仍能接 Z 案（彈性），但碰不了沒派工的案（安全）。<b>不需要把身分綁死單案</b> —— <code>CrewAssignment</code> 對照表就是工班授權的唯一真相。</p>
-  </div>
-
-  <h2>三道閘門：空間 × 時間 × 角色動作</h2>
-  <p class="lead">前兩關（空間、時間）約束工班；第三關（角色動作）約束內部 staff——同案的統包與設計師能做的動作不同。</p>
-  <div class="dims">
-    <div class="dim"><h3>🗺️ 空間：哪個案</h3>
-      <div style="font-size:13.5px;color:var(--muted)">該案是否有<b>該工班的派工</b>（CrewAssignment）</div>
-      <ul>
-        <li>有派工 → 可回報</li>
-        <li>沒派工 → 「沒有您的派工」<br>（擋掉報錯案 / 越權到別案）</li>
-      </ul></div>
-    <div class="dim"><h3>⏱️ 時間：工種 open 窗口</h3>
-      <div style="font-size:13.5px;color:var(--muted)">窗口 = <code>[進場日, 統包按「通過並完成」)</code></div>
-      <ul>
-        <li>今天 &lt; 進場日 → 「還沒開工」</li>
-        <li>施工中（含延工，過 date_end 未完成）→ 可回報</li>
-        <li>已完成（status=done）→ 「已結案，請洽統包」；ETC 也擋</li>
-      </ul></div>
-  </div>
-
-  <div class="win">
-    <div style="font-size:14px;font-weight:700;margin-bottom:2px">工種 open 窗口（右邊界＝統包定案，非 date_end）</div>
-    <div style="font-size:13px;color:var(--muted)">案件存續 ≫ 工種窗口；工種在自己窗口外，無法再更新進度到仍 open 的案件。</div>
-    <div class="bar">
-      <span class="edge" style="left:18%"></span>
-      <span class="edge" style="left:74%;background:#ea580c"></span>
-      <span class="edge" style="left:88%;background:#dc2626"></span>
-      <span class="seg" style="left:9%">未開工</span>
-      <span class="seg mid" style="left:46%">可回報（施工中・含延工）</span>
-      <span class="seg" style="left:81%;color:#9a3412">延工</span>
-      <span class="seg" style="left:94%;color:#b91c1c">已結案</span>
-      <span class="lo" style="left:18%">進場日<br>date_start</span>
-      <span class="lo" style="left:74%;color:#9a3412">預計完工<br>date_end</span>
-      <span class="lo" style="left:88%;color:#b91c1c">統包按完成<br>status=done ✕</span>
+  <!-- 業主 -->
+  <details class="role">
+    <summary>
+      <span class="badge b-client">🏠 業主</span>
+      <span class="hint">看進度、提問、綁定案場</span>
+      <span class="arrow">▶</span>
+    </summary>
+    <div class="body">
+      <h4>✅ 怎麼用</h4>
+      <ul class="how">
+        <li><b>綁定案場</b>：輸入我們給您的專屬綁定碼，就能收到自己案場的進度通知。</li>
+        <li><b>看進度</b>：每個階段完成、經工班回報並由統包確認後，會主動通知您。</li>
+        <li><b>有問題想問</b>：先傳一張照片，再用文字描述問題，我們會轉給設計師，回覆會直接傳給您。</li>
+        <li><b>有第二個案場</b>：輸入新案場的綁定碼即可加掛，通知分開不混淆。</li>
+        <li><b>工程結束</b>：輸入「解除綁定」再回「確定解除」，就不會再收到訊息。</li>
+      </ul>
+      <h4>🚧 限制</h4>
+      <ul class="limit">
+        <li>一組綁定碼只對應一個案場，用過即失效——別人撿到也不能用。</li>
+        <li>只會收到<b>自己案場</b>的訊息，也拿不到別人案場的任何資料。</li>
+        <li>已經綁定的案場，其他人無法用任何碼「搬走」。</li>
+        <li>工班現場的原始回報不會直接傳給您——都經統包確認後，才由公司統一整理告知，避免資訊混亂。</li>
+      </ul>
     </div>
-  </div>
+  </details>
 
-  <div class="principle" style="background:var(--designer-bg);border-color:#ddd6fe">
-    <b style="color:#5b21b6">🔑 角色動作分權：誰能做這個動作</b>
-    <p style="color:#4c1d95">掛在同一案的統包與設計師，通過空間+時間關後，<u>能做的動作仍不同</u>——身分是本案 staff 還不夠，要看<b>角色</b>。</p>
-  </div>
-  <table>
-    <thead><tr><th>動作</th><th><span class="pill p-contractor">🧰 統包</span></th><th><span class="pill p-designer">✏️ 設計師</span></th></tr></thead>
-    <tbody>
-      <tr><td>收工班回報通知</td><td class="ok">✅ 完整卡（含按鈕）</td><td class="ok">✅ 唯讀卡（無按鈕）</td></tr>
-      <tr><td>審查 / 退回 / 通過並標記完成</td><td class="ok">✅</td><td class="no">❌ 「由統包負責」</td></tr>
-      <tr><td>回答業主提問</td><td class="ok">✅（被轉來時）</td><td class="ok">✅</td></tr>
-      <tr><td>收業主提問</td><td>無設計師時直接落統包</td><td class="ok">✅ 預設收件人＋「轉統包」鈕</td></tr>
-    </tbody>
-  </table>
-  <div class="dim" style="margin:8px 0">
-    <h3>✏️ 設計師怎麼參與工程進度？</h3>
-    <ul>
-      <li><b>收進度唯讀通知</b>：看得到現場回報，但審查/完工由統包經手。</li>
-      <li><b>回答業主的設計提問</b>：業主拍照+提問 → 預設先到設計師。</li>
-      <li><b>圖面說明給統包走線下</b>：政策 default-deny，機器人不當內部群。</li>
-      <li><b>工程時程問題一鍵「轉統包」</b>：把回覆責任轉移給本案統包。</li>
-    </ul>
-  </div>
+  <!-- 工班 -->
+  <details class="role">
+    <summary>
+      <span class="badge b-crew">👷 工班</span>
+      <span class="hint">回報進度、回答還要幾天</span>
+      <span class="arrow">▶</span>
+    </summary>
+    <div class="body">
+      <h4>✅ 怎麼用</h4>
+      <ul class="how">
+        <li><b>綁定</b>：輸入統包給你的綁定碼，之後就認得你。</li>
+        <li><b>回報進度</b>：現場拍照直接傳，機器人自動判斷案場與階段；同時接多個案時，會請你點選是哪個案場。</li>
+        <li><b>回答還要幾天</b>：回報後機器人會問「還要幾天」，用平常的說法回就行——例如「埋管1天、拉電1天，預計還要3天」，會自動幫你加總。分好幾句傳也沒關係，會合併處理。</li>
+        <li><b>被退回</b>：統包退回時會告訴你原因，修正後再拍照回報即可。</li>
+      </ul>
+      <h4>🚧 限制</h4>
+      <ul class="limit">
+        <li>只能回報<b>有派你工</b>的案場——沒派工的案場，機器人會說「沒有您的派工」。</li>
+        <li>還沒到進場日不能先回報，機器人會告訴你預計哪天進場。</li>
+        <li>統包確認你的工種完成後，就不能再回報或改天數——需要補報請直接聯絡統包。</li>
+        <li>你的訊息<b>不會直接傳到業主</b>那邊，都由統包先確認。</li>
+      </ul>
+      <div class="win">
+        <div class="t">什麼時候能回報？</div>
+        <div class="bar">
+          <span class="edge" style="left:20%"></span>
+          <span class="edge" style="left:78%;background:#dc2626"></span>
+          <span class="seg" style="left:10%">還沒進場</span>
+          <span class="seg mid" style="left:49%">可以回報（延工也可以）</span>
+          <span class="seg" style="left:89%;color:#b91c1c">已結案</span>
+          <span class="lo" style="left:20%">進場日</span>
+          <span class="lo" style="left:78%;color:#b91c1c">統包確認完成</span>
+        </div>
+      </div>
+      <div class="quote">超過預計完工日還沒做完（延工）？照常回報就好，機器人不會擋延工。</div>
+    </div>
+  </details>
 
-  <h2>紅隊演練驗證</h2>
-  <p class="lead">兩輪演練，共同教訓：<b>role-level → resource-level → time-level → action-level</b>，四層缺一就有「信任角色卻沒驗證關係」的漏洞。</p>
-  <p class="lead" style="margin-bottom:4px"><b>第一輪</b> <code>break_sim.py</code> · 17 攻擊（資源層 × 時間層），粗體＝發現並修補。</p>
-  <table>
-    <thead><tr><th>#</th><th>攻擊</th><th>結果</th></tr></thead>
-    <tbody>
-      <tr><td>A1–A6</td><td>綁定碼重用/容錯、ETC 指向已刪、負/超大天數、碎片洪水、待答夾雜</td><td class="ok">✅ 擋 / 優雅處理</td></tr>
-      <tr><td><b>A7</b></td><td>非本案統包審查別案回報</td><td class="ok">✅ 修補 <span class="fix">ProjectStaff 檢查</span></td></tr>
-      <tr><td><b>A8</b></td><td>業主用碼把他人案場搬走</td><td class="ok">✅ 修補 <span class="fix">已綁業主拒絕重指</span></td></tr>
-      <tr><td>A9–A12</td><td>重複審查 / 解綁不緩衝 / 空白emoji / 工班→業主護欄</td><td class="ok">✅ 全擋</td></tr>
-      <tr><td><b>A13</b></td><td>工班偽造 pick_project 掛到沒派工的案</td><td class="ok">✅ 修補 <span class="fix">CrewAssignment 檢查</span></td></tr>
-      <tr><td><b>A14 / A15</b></td><td>已結案 / 未開工工種回報</td><td class="ok">✅ 修補 <span class="fix">窗口右／左邊界</span></td></tr>
-    </tbody>
-  </table>
-  <p class="lead" style="margin:18px 0 4px"><b>第二輪</b> <code>break_sim2.py</code> · 時間 × 空間 × 工班 × <b>角色</b>矩陣。</p>
-  <table>
-    <thead><tr><th>#</th><th>攻擊 / 接縫</th><th>結果</th></tr></thead>
-    <tbody>
-      <tr><td><b>B1</b></td><td>設計師（本案 staff）核准並標記工程完工</td><td class="ok">✅ 修補 <span class="fix">審查鎖統包角色</span></td></tr>
-      <tr><td><b>B2</b></td><td>同人同時持退回+待回覆，回覆被錯路由</td><td class="ok">✅ 修補 <span class="fix">最新 pending 優先</span></td></tr>
-      <tr><td><b>B3</b></td><td>無設計師的案，業主提問變無人通知死信</td><td class="ok">✅ 修補 <span class="fix">改落本案統包</span></td></tr>
-      <tr><td><b>B4</b></td><td>業主工程時程問題無法轉統包</td><td class="ok">✅ 改善 <span class="fix">轉統包按鈕</span></td></tr>
-      <tr><td>B5–B7</td><td>NULL 進場日健壯性、延工仍可回報、跨工班隔離</td><td class="ok">✅ 皆正確</td></tr>
-    </tbody>
-  </table>
+  <!-- 統包 -->
+  <details class="role">
+    <summary>
+      <span class="badge b-contractor">🧰 統包</span>
+      <span class="hint">審核回報、決定完工、管工班</span>
+      <span class="arrow">▶</span>
+    </summary>
+    <div class="body">
+      <h4>✅ 怎麼用</h4>
+      <ul class="how">
+        <li><b>新增工班</b>：傳「新增工班 水電 阿明師傅」這樣的訊息，機器人給你一組綁定碼，轉給工班輸入即可。</li>
+        <li><b>審核回報</b>：工班回報後你會收到卡片，按「通過」（收下進度照）、「通過並標記完成」（該工種正式完工）或「退回」（要填原因，會轉給工班）。</li>
+        <li><b>掌握天數</b>：工班回報「還要幾天」後，若會撞到下一個工種的進場日，機器人會主動提醒你，附上天數與工種，方便你調度。</li>
+        <li><b>回覆業主</b>：設計師把工程類問題「轉統包」給你、或該案沒有設計師時，業主提問會直接到你這，直接回覆文字就會傳回業主。</li>
+      </ul>
+      <h4>🚧 限制</h4>
+      <ul class="limit">
+        <li>只能審核<b>自己負責案場</b>的回報——別的案場的卡片按了也不會生效。</li>
+        <li>「通過並標記完成」是正式關窗：按下去之後該工種就不能再回報，請確認現場真的完成。</li>
+        <li>已經處理過的回報不能重複審，會告訴你是誰、什麼時候處理的。</li>
+      </ul>
+      <div class="quote">工種何時算 100% 完成，由你決定——工班回報的天數只代表工時投入，完工與否以你按的「通過並標記完成」為準。</div>
+    </div>
+  </details>
 
-  <h2>未採用的替代方案</h2>
-  <table>
-    <tbody>
-      <tr><td><b>把工班身分綁死單案</b>（每案一個 crew 身分）</td><td class="no">否決</td><td>工班可同時接多案；綁死身分要重複建號、更難管。<code>CrewAssignment</code> 已達同等安全且保留彈性。</td></tr>
-      <tr><td><b>設計師↔統包經機器人自由溝通</b></td><td class="no">否決</td><td>內部協調走線下，維持 default-deny。唯一例外：承載<b>業主原生提問</b>的「轉統包」——源自業主、非內部閒聊，故開放。</td></tr>
-      <tr><td><b>LLM 內容分類自動分流業主提問</b></td><td class="no">暫不採用</td><td>多一次 LLM 呼叫且可能誤判；改用設計師手動「轉統包」按鈕，人為判斷更可靠。</td></tr>
-    </tbody>
-  </table>
+  <!-- 設計師 -->
+  <details class="role">
+    <summary>
+      <span class="badge b-designer">✏️ 設計師</span>
+      <span class="hint">回答業主提問、看進度</span>
+      <span class="arrow">▶</span>
+    </summary>
+    <div class="body">
+      <h4>✅ 怎麼用</h4>
+      <ul class="how">
+        <li><b>回答業主提問</b>：業主拍照提問會先送到你這，直接回覆文字，答案就會傳回業主。</li>
+        <li><b>不是設計問題？</b>：如果業主問的是工程或時程（例如「這面牆幾號拆」），按卡片上的「<b>轉統包</b>」，問題連回覆責任一起轉給該案統包，你不用再追。</li>
+        <li><b>看進度</b>：工班回報時你會收到通知，隨時掌握現場狀況。</li>
+      </ul>
+      <h4>🚧 限制</h4>
+      <ul class="limit">
+        <li>進度的<b>審核、退回、完工確認由統包負責</b>——你收到的進度通知是「看的」，上面沒有按鈕，這不是漏掉，是分工。</li>
+        <li>圖面說明、內部協調請直接與統包線下聯繫，不經機器人——機器人只傳「與業主有關」的訊息，不當內部群組。</li>
+      </ul>
+    </div>
+  </details>
+
+  <div class="whyblock">
+    <b>為什麼要有這些限制？</b>
+    <p>同一位機器人服務所有案場與所有人。限制的目的只有一個：<b>你的案場資料，只有該案的人、在該做事的時間、做份內的事時才碰得到。</b>
+    傳錯案場、外人冒用綁定碼、過期工種亂改進度、訊息傳錯對象——這些都被規則擋在門外。
+    這套規則經過兩輪共 26 種攻擊情境的實測驗證，全數擋下。</p>
+  </div>
 
   <footer>
-    對應原始碼:crew_handler（空間+時間閘門、唯讀卡）、verify_handler（ProjectStaff＋角色守衛）、owner_qa（轉統包）、line_webhook（雙 pending 消歧）、owner_binding（client 衝突）。<br>
-    回歸閘:break_sim.py（17）＋ break_sim2.py（9）＋ flow_sim.py（正向流程）。 Design Trust · 2026
+    機器人擋了你但你覺得不該擋？直接聯絡統包或公司窗口處理。 Design Trust · 2026
   </footer>
 
 </div>

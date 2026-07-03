@@ -18,12 +18,14 @@ _OWNER_B = "U_ob_test_owner_b"
 _OWNER_C = "U_ob_test_owner_c"
 _OWNER_D = "U_ob_test_owner_d"
 _OWNER_E = "U_ob_test_owner_e"
+_OWNER_F = "U_ob_test_owner_f"  # A8 sender
+_OWNER_G = "U_ob_test_owner_g"  # A8 other bound client
 
 
 async def _cleanup() -> None:
     await engine.dispose()
     async with AsyncSessionLocal() as db:
-        for uid in (_OWNER_A, _OWNER_B, _OWNER_C, _OWNER_D, _OWNER_E):
+        for uid in (_OWNER_A, _OWNER_B, _OWNER_C, _OWNER_D, _OWNER_E, _OWNER_F, _OWNER_G):
             client = (
                 await db.execute(select(Client).where(Client.line_user_id == uid))
             ).scalar_one_or_none()
@@ -299,5 +301,82 @@ async def test_completion_farewell_not_sent_when_other_active_project(monkeypatc
 
         owner_calls = [c for c in push_calls if c["to"] == _OWNER_D]
         assert not owner_calls, "Farewell should not be sent when another active project exists"
+    finally:
+        await _cleanup()
+
+
+async def test_a8_attach_blocked_when_other_bound():
+    """A8: entering a code for a project owned by a different bound client is refused; state unchanged."""
+    await _cleanup()
+    try:
+        async with AsyncSessionLocal() as db:
+            # Sender: client_f already bound
+            client_f = Client(name="OB Test Client F", line_user_id=_OWNER_F)
+            db.add(client_f)
+            await db.flush()
+            proj_f = Project(client_id=client_f.id, name="OB Test F Project")
+            db.add(proj_f)
+            await db.flush()
+
+            # Target project owned by a DIFFERENT bound client (client_g)
+            client_g = Client(name="OB Test Client G", line_user_id=_OWNER_G)
+            db.add(client_g)
+            await db.flush()
+            proj_g = Project(
+                client_id=client_g.id, name="OB Test G Project", owner_binding_code="STEAL1"
+            )
+            db.add(proj_g)
+            await db.commit()
+            cid_f = client_f.id
+            cid_g = client_g.id
+            pid_g = proj_g.id
+
+        async with AsyncSessionLocal() as db:
+            cli_f = await db.get(Client, cid_f)
+            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "STEAL1")
+            assert result is not None
+            combined = " ".join(m.get("text", "") for m in result)
+            assert "其他帳號管理" in combined, f"Expected refusal, got: {combined!r}"
+            # project must still belong to client_g, code unchanged
+            pg = await db.get(Project, pid_g)
+            assert pg.client_id == cid_g, "client_id must not change"
+            assert pg.owner_binding_code == "STEAL1", "owner_binding_code must be preserved"
+    finally:
+        await _cleanup()
+
+
+async def test_a8_attach_allowed_when_placeholder():
+    """A8: entering a code for a project whose client has no line_user_id (placeholder) still repoints."""
+    await _cleanup()
+    try:
+        async with AsyncSessionLocal() as db:
+            # Sender: client_f bound
+            client_f = Client(name="OB Test Client F", line_user_id=_OWNER_F)
+            db.add(client_f)
+            await db.flush()
+
+            # Target project owned by a placeholder client (no line_user_id)
+            client_ph = Client(name="OB Test Placeholder")
+            db.add(client_ph)
+            await db.flush()
+            proj_ph = Project(
+                client_id=client_ph.id, name="OB Test Placeholder Project", owner_binding_code="ATCH01"
+            )
+            db.add(proj_ph)
+            await db.commit()
+            cid_f = client_f.id
+            pid_ph = proj_ph.id
+
+        async with AsyncSessionLocal() as db:
+            cli_f = await db.get(Client, cid_f)
+            result = await owner_binding.handle_owner_text(db, cli_f, _OWNER_F, "ATCH01")
+            assert result is not None
+            combined = " ".join(m.get("text", "") for m in result)
+            assert "OB Test Placeholder Project" in combined, (
+                f"Expected project list in reply, got: {combined!r}"
+            )
+            pp = await db.get(Project, pid_ph)
+            assert pp.client_id == cid_f, "project must be repointed to sender's client"
+            assert pp.owner_binding_code is None, "code must be cleared after successful attach"
     finally:
         await _cleanup()

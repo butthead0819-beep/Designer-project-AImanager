@@ -13,6 +13,7 @@ from app.models.client import Client
 from app.models.crew import Crew
 from app.models.crew_report import CrewReport, CrewReportStatus
 from app.models.project import CrewAssignment, Milestone, Project
+from app.models.project_staff import ProjectStaff
 from app.models.staff import StaffMember
 from app.repositories.pending_comms import pop_pending, set_pending
 from app.services import line_push
@@ -130,6 +131,25 @@ async def handle_verify_postback(
 
     project = await db.get(Project, report.project_id) if report.project_id else None
     milestone = await db.get(Milestone, report.milestone_id) if report.milestone_id else None
+
+    # A7: scope guard — acting staff must be assigned to this project
+    if report.project_id:
+        assigned = (await db.execute(
+            select(ProjectStaff.id)
+            .where(
+                ProjectStaff.project_id == report.project_id,
+                ProjectStaff.staff_id == staff.id,
+            )
+            .limit(1)
+        )).scalar_one_or_none()
+        if assigned is None:
+            has_project_staff = (await db.execute(
+                select(ProjectStaff.id)
+                .where(ProjectStaff.project_id == report.project_id)
+                .limit(1)
+            )).scalar_one_or_none()
+            if has_project_staff is not None:
+                return [line_push.text_msg("這不是您負責的案場,無法審查。")]
 
     if action in ("approve", "approve_complete"):
         report.status = CrewReportStatus.approved

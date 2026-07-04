@@ -22,12 +22,14 @@ class RateLimitError(Exception):
     """每小時簽發次數已達上限。"""
 
 
-async def issue_setup_token(db: AsyncSession, staff: StaffMember) -> SetupToken:
+async def issue_setup_token(db: AsyncSession, staff: StaffMember, prefill: dict | None = None) -> SetupToken:
     """Sign a fresh opaque setup token for *staff*.
 
     Rate-limits to 5 issuances per staff per hour (DB COUNT, not in-memory).
     Voids existing unused tokens for the same staff before creating a new one.
     Raises RateLimitError when the hourly cap is reached.
+
+    *prefill* (optional): 創辦人建草稿時攜帶的表單初值(dict),統包開頁即見已填、檢視微調即送出。
     """
     now = datetime.now(timezone.utc)
     window_start = now - timedelta(hours=1)
@@ -58,6 +60,7 @@ async def issue_setup_token(db: AsyncSession, staff: StaffMember) -> SetupToken:
         token=token_str,
         staff_id=staff.id,
         expires_at=now + timedelta(hours=_TOKEN_TTL_HOURS),
+        prefill=prefill,
     )
     db.add(token)
     await db.commit()

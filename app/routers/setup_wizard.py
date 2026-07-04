@@ -118,6 +118,7 @@ async def get_wizard_initial(
     return {
         "token": token_str,
         "expires_at": token.expires_at.isoformat(),
+        "prefill": token.prefill,  # 創辦人建草稿時的表單初值(可 None)
         "crews": [
             {
                 "id": str(c.id),

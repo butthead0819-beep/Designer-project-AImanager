@@ -1,8 +1,10 @@
 """自助開案精靈權杖（SetupToken）— 統包簽發的短效連結憑證。"""
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import DateTime, ForeignKey, String
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,3 +27,5 @@ class SetupToken(UUIDPrimaryKey, Timestamps, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("projects.id", ondelete="SET NULL"), nullable=True
     )
+    # 創辦人建草稿發預填連結時，攜帶的表單初值（案名/地址/業主/工種排期）；統包開頁即見已填。
+    prefill: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)

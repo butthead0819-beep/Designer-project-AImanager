@@ -377,10 +377,12 @@ async def test_owner_question_fragments_relay_once(monkeypatch):
 
         await fragment_buffer.flush_buffer(_FRAG_CLIENT)
 
-        # Designer dispatch called exactly once with combined content
+        # Designer dispatch called exactly once with combined content.
+        # 設計師提問現為 Flex 卡(含「轉統包」鈕),問題文字在 flex contents 內而非頂層 text,
+        # 故全序列化後搜尋(涵蓋 text_msg 與 flex 兩種形態)。
         assert len(dispatch_calls) == 1, f"expected 1 dispatch, got {len(dispatch_calls)}: {dispatch_calls}"
-        designer_msgs = dispatch_calls[0]["messages"]
-        designer_text = " ".join(m.get("text", "") for m in designer_msgs)
+        import json as _json
+        designer_text = _json.dumps(dispatch_calls[0]["messages"], ensure_ascii=False)
         assert "磁磚顏色要用哪種" in designer_text
         assert "之前說的那款還有嗎" in designer_text
 

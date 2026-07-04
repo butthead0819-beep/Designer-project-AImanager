@@ -1,7 +1,35 @@
 """環境變數設定（pydantic-settings，讀取 .env）。"""
+import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_TUNNEL_URL_FILE = Path("~/Library/Logs/DesignTrust/web_tunnel_url.txt").expanduser()
+
+
+def resolve_web_base_url() -> str:
+    """Return the web base URL for setup-wizard links.
+
+    Priority: WEB_BASE_URL env var → settings.web_base_url → tunnel URL file.
+    Raises RuntimeError if none resolves to a non-empty value — never falls back
+    to localhost or silently returns an empty string.
+    """
+    # env var takes precedence over pydantic field (avoids lru_cache stale reads)
+    from_env = os.environ.get("WEB_BASE_URL", "").strip()
+    if from_env:
+        return from_env.rstrip("/")
+    from_settings = settings.web_base_url.strip()
+    if from_settings:
+        return from_settings.rstrip("/")
+    if _TUNNEL_URL_FILE.exists():
+        from_file = _TUNNEL_URL_FILE.read_text().strip()
+        if from_file:
+            return from_file.rstrip("/")
+    raise RuntimeError(
+        "web_base_url 未設定：請設環境變數 WEB_BASE_URL 或在 "
+        f"{_TUNNEL_URL_FILE} 寫入 Cloudflare tunnel 網址後重試。"
+    )
 
 
 class Settings(BaseSettings):

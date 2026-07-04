@@ -133,9 +133,11 @@ def test_crew_to_crew_denied():
     assert d.allowed is False
 
 
-def test_client_to_contractor_denied():
+def test_client_to_contractor_owner_question_allowed():
+    # 無設計師的案:業主提問直接落本案統包(2026-07 fallback,見 owner_qa.handle_owner_text)。
+    # 唯一承載業主原生提問的內部轉遞,非內部閒聊,故開放。
     d = policy_decision(Role.client, Role.contractor, MessageType.owner_question)
-    assert d.allowed is False
+    assert d.allowed is True
 
 
 # ---------------------------------------------------------------------------

@@ -18,11 +18,13 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import settings
+from app.config import settings, resolve_web_base_url
 from app.database import get_db
+from app.models.staff import StaffRole
 from app.repositories.pending_comms import newest_pending_kind
-from app.services import comms_dispatch, crew_handler, fragment_buffer, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, verify_handler
+from app.services import comms_dispatch, crew_handler, fragment_buffer, identity, line_handler, line_push, onboarding, owner_binding, owner_qa, setup_wizard, verify_handler
 from app.services.line_push import text_msg
+from app.services.setup_wizard import RateLimitError
 
 logger = logging.getLogger("line_webhook")
 router = APIRouter(prefix="/webhook", tags=["line"])
@@ -87,6 +89,19 @@ async def route_text(db: AsyncSession, kind: str, actor, line_user_id: str, text
             answer = await owner_qa.handle_designer_answer(db, line_user_id, text)
             if answer is not None:
                 return answer
+        if text.strip() == "開案":
+            if actor.role != StaffRole.contractor:
+                return [text_msg("開案精靈由統包操作，設計師無需使用此功能。")]
+            try:
+                token = await setup_wizard.issue_setup_token(db, actor)
+            except RateLimitError as e:
+                return [text_msg(str(e))]
+            try:
+                base = resolve_web_base_url()
+            except RuntimeError:
+                return [text_msg("系統尚未就緒：網址設定缺失，請聯繫管理員後再試。")]
+            wizard_url = f"{base}/setup/{token.token}"
+            return [text_msg(f"請點以下連結開啟自助開案精靈（24 小時內有效）：\n{wizard_url}")]
         if text.strip().startswith("新增工班"):
             return await crew_handler.staff_create_crew(db, text)
         return [text_msg(onboarding.STAFF_GUIDE)]

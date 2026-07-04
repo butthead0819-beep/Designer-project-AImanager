@@ -4,7 +4,7 @@
 // 走同源 /api/setup/*（next.config rewrite → FastAPI /setup/*），零 CORS。
 // 四步：案名地址 → 業主稱呼 → 工種排期 → 總覽確認 → 完成頁。
 
-import { use, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 type Crew = { id: string; name: string; category: string | null; binding_code: string | null; binding_status: string };
 type Trade = {
@@ -75,8 +75,8 @@ function CopyRow({ text, share }: { text: string; share: string }) {
   );
 }
 
-export default function SetupWizardPage({ params }: { params: Promise<{ token: string }> }) {
-  const { token } = use(params);
+export default function SetupWizardPage({ params }: { params: { token: string } }) {
+  const { token } = params;
 
   const [loading, setLoading] = useState(true);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -98,8 +98,25 @@ export default function SetupWizardPage({ params }: { params: Promise<{ token: s
   const [done, setDone] = useState<Completion | null>(null);
 
   useEffect(() => {
-    api<{ crews: Crew[] }>(`/${token}`)
-      .then((d) => setCrews(d.crews))
+    type Prefill = { project_name?: string; address?: string | null; owner_name?: string; trades?: Trade[] };
+    api<{ crews: Crew[]; prefill: Prefill | null }>(`/${token}`)
+      .then((d) => {
+        setCrews(d.crews);
+        const p = d.prefill;
+        if (p && (p.project_name || p.owner_name || (p.trades && p.trades.length))) {
+          // 創辦人建的草稿：預填欄位，直接落在總覽步驟讓統包檢視→微調→送出。
+          if (p.project_name) setProjectName(p.project_name);
+          if (p.address) setAddress(p.address);
+          if (p.owner_name) setOwnerName(p.owner_name);
+          if (p.trades && p.trades.length) {
+            setTrades(p.trades.map((t) => ({
+              crew_id: t.crew_id ?? null, crew_name: t.crew_name ?? "", category: t.category ?? null,
+              date_start: t.date_start ?? null, date_end: t.date_end ?? null, conflict_overridden: false,
+            })));
+          }
+          setStep(4);
+        }
+      })
       .catch((e) => setFatal(e.message))
       .finally(() => setLoading(false));
   }, [token]);

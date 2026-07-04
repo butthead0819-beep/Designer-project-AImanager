@@ -15,6 +15,7 @@
 """
 import argparse
 import io
+import os
 import sys
 
 import httpx
@@ -25,6 +26,8 @@ from app.config import settings  # noqa: E402
 API = "https://api.line.me/v2/bot"
 DATA_API = "https://api-data.line.me/v2/bot"
 W, H = 2500, 843  # compact rich menu
+# 預設選單圖(滿版藍大字「開案」,設計版 B);--image 可覆蓋,都沒有才即時生成。
+_DEFAULT_IMAGE = os.path.join(os.path.dirname(__file__), "assets", "richmenu_open_case.png")
 
 _FONT_CANDIDATES = [
     "/System/Library/Fonts/PingFang.ttc",
@@ -109,13 +112,17 @@ def cmd_setup(image_path):
     rid = r.json()["richMenuId"]
     print("richMenuId:", rid)
 
-    if image_path:
-        with open(image_path, "rb") as f:
+    # 圖片來源優先序:--image 指定 > repo 內建圖(設計版 B) > 即時生成(最後手段)
+    src = image_path or (_DEFAULT_IMAGE if os.path.exists(_DEFAULT_IMAGE) else None)
+    if src:
+        with open(src, "rb") as f:
             png = f.read()
-        ctype = "image/jpeg" if image_path.lower().endswith((".jpg", ".jpeg")) else "image/png"
+        ctype = "image/jpeg" if src.lower().endswith((".jpg", ".jpeg")) else "image/png"
+        print("menu image:", src)
     else:
         png = _generate_image()
         ctype = "image/png"
+        print("menu image: (即時生成)")
     r = httpx.post(f"{DATA_API}/richmenu/{rid}/content", headers={"Authorization": f"Bearer {settings.line_channel_access_token}", "Content-Type": ctype}, content=png, timeout=30)
     if r.status_code != 200:
         sys.exit(f"上傳選單圖失敗: {r.status_code} {r.text}")

@@ -530,6 +530,24 @@ async def handle_pick_project(db: AsyncSession, crew: Crew, report_id: str, proj
 
 
 # ---------- 統包/設計師 用 Line 建立工班(綁定前置)----------
+_CREW_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+async def create_crew_with_code(
+    db: AsyncSession, name: str, category: str | None
+) -> tuple["Crew", str]:
+    """Core helper: create a Crew with a fresh 6-char binding code.
+
+    Shared by the Line '新增工班' command and the /setup/crews endpoint.
+    Returns (crew, code).
+    """
+    code = "".join(secrets.choice(_CREW_CODE_ALPHABET) for _ in range(6))
+    crew = Crew(name=name, category=category, binding_code=code, binding_status=BindingStatus.pending)
+    db.add(crew)
+    await db.commit()
+    return crew, code
+
+
 async def staff_create_crew(db: AsyncSession, text: str) -> list[dict]:
     """指令:新增工班 <名稱> <工種> → 建 Crew + 產生綁定碼。"""
     parts = text.replace("新增工班", "", 1).split()
@@ -537,8 +555,5 @@ async def staff_create_crew(db: AsyncSession, text: str) -> list[dict]:
         return [line_push.text_msg("用法:新增工班 王師傅 水電")]
     name = parts[0]
     category = parts[1] if len(parts) > 1 else None
-    code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(6))
-    crew = Crew(name=name, category=category, binding_code=code, binding_status=BindingStatus.pending)
-    db.add(crew)
-    await db.commit()
+    crew, code = await create_crew_with_code(db, name, category)
     return [line_push.text_msg(f"已建立工班「{name}」({category or '未填工種'})。\n綁定碼:{code}\n請工班加機器人後輸入此碼完成綁定。")]

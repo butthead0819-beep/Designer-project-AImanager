@@ -3,7 +3,7 @@ import enum
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, Enum, ForeignKey, Numeric, String, Text
+from sqlalchemy import Boolean, Date, DateTime, Enum, ForeignKey, Numeric, String, Text
 from sqlalchemy.dialects.postgresql import ARRAY, UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -102,6 +102,10 @@ class CrewAssignment(UUIDPrimaryKey, Timestamps, Base):
     category: Mapped[str | None] = mapped_column(String(40), nullable=True)  # 水電/木作/泥作…
     date_start: Mapped[date | None] = mapped_column(Date, nullable=True)
     date_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # 自助開案精靈：統包確認撞期後仍送出時記錄
+    conflict_overridden: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     # 統包關心：工班進度
     status: Mapped[str] = mapped_column(
         String(20), default="scheduled", server_default="scheduled"

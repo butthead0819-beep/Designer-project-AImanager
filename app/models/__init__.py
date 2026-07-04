@@ -12,6 +12,7 @@ from app.models.pending_comms import PendingComm
 from app.models.project import CrewAssignment, Milestone, Project
 from app.models.project_staff import ProjectStaff
 from app.models.punch_item import PunchItem
+from app.models.setup_token import SetupToken
 from app.models.staff import StaffMember
 
 __all__ = [
@@ -34,4 +35,5 @@ __all__ = [
     "PunchItem",
     "PendingComm",
     "MessageFragment",
+    "SetupToken",
 ]

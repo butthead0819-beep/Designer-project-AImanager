@@ -16,15 +16,17 @@ from sqlalchemy import select, delete
 from app.database import AsyncSessionLocal
 from app.models.client import Client
 from app.models.project import Project, ProjectStatus, Milestone, CrewAssignment
+from app.models.setup_token import SetupToken
 from app.models.staff import StaffMember, StaffRole
 from app.models.project_staff import ProjectStaff
 from app.models.crew import Crew
 from app.models.crew_report import CrewReport
 from app.models.pending_comms import PendingComm
-from app.services import line_push, identity, owner_binding, line_handler, fragment_buffer, llm_client, crew_handler as _ch
+from app.services import line_push, identity, owner_binding, line_handler, fragment_buffer, llm_client, crew_handler as _ch, setup_wizard as _sw
 from app.services.comms_dispatch import dispatch, DispatchStatus
 from app.services.comms_policy import Role, MessageType
 from app.routers.line_webhook import _route_message, _route_postback
+import app.routers.line_webhook as _wh_module
 
 # ---- capture outbound / kill network ----
 PUSHED = []
@@ -97,8 +99,14 @@ async def purge():
     """Idempotent removal of ALL sim artifacts (run before AND after)."""
     async with AsyncSessionLocal() as c:
         from app.models.design_issue import DesignIssue
+        # Wizard-chain crews (created in wizard flow_sim section)
+        wiz_crews = (await c.execute(select(Crew).where(Crew.name.like("精靈工班·%")))).scalars().all()
+        for cw in wiz_crews:
+            await c.execute(delete(CrewReport).where(CrewReport.crew_id == cw.id))
+            await c.execute(delete(CrewAssignment).where(CrewAssignment.crew_id == cw.id))
+            await c.execute(delete(Crew).where(Crew.id == cw.id))
         crews = (await c.execute(select(Crew).where(
-            (Crew.line_user_id == SIM["工班"]) | (Crew.name == "模擬水電班")))).scalars().all()
+            (Crew.line_user_id == SIM["工班"]) | (Crew.line_user_id == SIM["路人"]) | (Crew.name == "模擬水電班")))).scalars().all()
         for cw in crews:
             await c.execute(delete(CrewReport).where(CrewReport.crew_id == cw.id))
             await c.execute(delete(CrewAssignment).where(CrewAssignment.crew_id == cw.id))
@@ -112,8 +120,14 @@ async def purge():
             await c.execute(delete(ProjectStaff).where(ProjectStaff.project_id.in_(ids)))
             await c.execute(delete(Milestone).where(Milestone.project_id.in_(ids)))
             await c.execute(delete(Project).where(Project.id.in_(ids)))
+        sim_staff = (await c.execute(
+            select(StaffMember).where(StaffMember.line_user_id.in_([SIM["統包"], SIM["設計師"]]))
+        )).scalars().all()
+        if sim_staff:
+            sim_staff_ids = [s.id for s in sim_staff]
+            await c.execute(delete(SetupToken).where(SetupToken.staff_id.in_(sim_staff_ids)))
         await c.execute(delete(StaffMember).where(StaffMember.line_user_id.in_([SIM["統包"], SIM["設計師"]])))
-        await c.execute(delete(Client).where(Client.name == "模擬業主·林先生"))
+        await c.execute(delete(Client).where(Client.name.like("模擬業主·%")))
         await c.execute(delete(PendingComm).where(PendingComm.line_user_id.in_(list(SIM.values()))))
         await c.commit()
 
@@ -273,6 +287,84 @@ async def main():
             check("E4c 確認後解除綁定", "已解除" in texts(r))
             kind, _ = await identity.resolve_actor(db, SIM["業主"])
             check("E4d 解綁後身分回到 unknown", kind == "unknown", f"kind={kind}")
+
+            # ================= 自助開案精靈全鏈 =================
+            print("\n" + "=" * 78)
+            print("自助開案精靈全鏈：統包自助開案→精靈新增工班→工班綁定→拍照回報→審查→業主收通知")
+            print("=" * 78)
+
+            # W1: 統包輸入「開案」→ 回精靈連結（暫時 mock web_base_url）
+            _orig_resolver = _wh_module.resolve_web_base_url
+            _wh_module.resolve_web_base_url = lambda: "https://mock.trycloudflare.com"
+            try:
+                r_w1, _ = await turn(db, "統包", t_text("開案"), "→ 統包輸入「開案」")
+            finally:
+                _wh_module.resolve_web_base_url = _orig_resolver
+            check("W1 統包收到精靈連結", "https://mock.trycloudflare.com/setup/" in texts(r_w1))
+            import re as _re_wiz
+            m_wiz = _re_wiz.search(r"setup/([A-Za-z0-9_\-]+)", texts(r_w1))
+            check("W1b 連結含 token", bool(m_wiz))
+            wiz_token_str = m_wiz.group(1) if m_wiz else ""
+
+            # W2: 精靈 GET /setup/{token} — 驗 token 並取初始資料
+            wiz_tok = await _sw.validate_token(db, wiz_token_str)
+            check("W2 精靈 token 有效（validate_token）", wiz_tok is not None)
+
+            # W3: 精靈 POST /setup/crews — 新增工班並取綁定碼
+            from app.services.crew_handler import create_crew_with_code as _cwc
+            wiz_crew_obj, wiz_crew_code = await _cwc(db, "精靈工班·水電", "水電")
+            check("W3 精靈新增工班，取得綁定碼", bool(wiz_crew_code) and len(wiz_crew_code) == 6)
+
+            # W4: 精靈 POST /setup/submit — 建 Client→Project→Milestones→ProjectStaff→CrewAssignment+業主碼
+            from app.routers.setup_wizard import submit_wizard, SubmitRequest, TradeWindow
+            wiz_req = SubmitRequest(
+                owner_name="模擬業主·精靈",
+                project_name="模擬案場·精靈開案",
+                trades=[TradeWindow(
+                    crew_id=wiz_crew_obj.id,
+                    crew_name="精靈工班·水電",
+                    category="水電",
+                    date_start=date.today(),
+                    date_end=date.today() + timedelta(days=3),
+                )],
+            )
+            wiz_result = await submit_wizard(wiz_req, token=wiz_tok, db=db)
+            check("W4 精靈 submit 建案成功", "project_id" in wiz_result)
+            wiz_owner_code = wiz_result.get("owner_binding_code")
+            check("W4b submit 回傳業主綁定碼", bool(wiz_owner_code))
+
+            # W5: 業主（此時為 unknown —— E4d 已解綁）輸入業主綁定碼完成綁定
+            r_w5, _ = await turn(db, "業主", t_text(wiz_owner_code or ""), "→ 業主用精靈建案的業主碼綁定")
+            check("W5 業主用精靈業主碼綁定成功", "綁定成功" in texts(r_w5))
+
+            # W6: 「路人」（unknown）輸入工班綁定碼，綁定精靈新建的工班
+            r_w6, _ = await turn(db, "路人", t_text(wiz_crew_code), "→ 路人用精靈工班碼綁定工班 Line")
+            check("W6 精靈工班用綁定碼綁定 Line 成功", "綁定成功" in texts(r_w6))
+            await db.refresh(wiz_crew_obj)
+
+            # W7: 精靈工班（現在是「路人」Line 身分）拍照回報
+            PUSHED.clear()
+            r_w7, p_w7 = await turn(db, "路人", t_img("wizmsg_001"), "→ 精靈工班拍照回報")
+            pushed_staff = [(to, m) for to, m in p_w7 if to == SIM["統包"]]
+            check("W7 精靈工班回報後統包收到審查通知", bool(pushed_staff))
+
+            # W8: 統包排隊審查 → 通過 → 業主收到通知
+            from app.models.crew_report import CrewReport as _CR_wiz
+            wiz_proj_id = uuid.UUID(wiz_result["project_id"]) if "project_id" in wiz_result else None
+            wiz_rep = None
+            if wiz_proj_id:
+                wiz_rep = (await db.execute(
+                    select(_CR_wiz)
+                    .where(_CR_wiz.crew_id == wiz_crew_obj.id)
+                    .order_by(_CR_wiz.created_at.desc())
+                )).scalars().first()
+            if wiz_rep:
+                PUSHED.clear()
+                r_w8, p_w8 = await turn(db, "統包", t_post(f"action=approve&report={wiz_rep.id}"), "→ 統包審查精靈工班回報")
+                owner_notified = any(to == SIM["業主"] for to, _ in p_w8)
+                check("W8 統包審查通過 → 業主收到通知", owner_notified)
+            else:
+                check("W8 統包審查通過 → 業主收到通知", False, detail="找不到精靈工班回報")
 
         finally:
             # ================= cleanup =================

@@ -26,6 +26,7 @@ from app.routers import (
     milestones,
     projects,
     punch_items,
+    setup_wizard,
     track,
     uploads,
 )
@@ -88,6 +89,7 @@ app.include_router(punch_items.router)
 app.include_router(uploads.router, dependencies=_auth)
 app.include_router(track.router)
 app.include_router(line_webhook.router)
+app.include_router(setup_wizard.router)  # no require_user — auth is the setup token
 
 
 @app.get("/health", tags=["meta"])

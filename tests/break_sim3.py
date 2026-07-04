@@ -177,9 +177,14 @@ async def main():
                 rate_ok = True
             check("T5 每小時最多5次 DB 限流生效", rate_ok)
 
+            # ── G-section setup: 新 contractor 避免主統包 5/hr 限流 ────────────
+            g_contractor = StaffMember(name=f"{TAG}G統包", role=StaffRole.contractor)
+            db.add(g_contractor)
+            await db.commit()
+
             # ── G1: 重簽作廢舊未用權杖 ────────────────────────────────────────
             # (covered by T3/T3b above — just verify explicitly)
-            new_tok = await setup_wizard.issue_setup_token(db, contractor)
+            new_tok = await setup_wizard.issue_setup_token(db, g_contractor)
             result_g1 = await validate_token(db, new_tok.token)
             check("G1 重簽後新權杖有效", result_g1 is not None)
 
@@ -195,7 +200,7 @@ async def main():
             check("G2 過期權杖 → validate_token 返回 None（submit 無法執行）", result_g2 is None)
 
             # ── G3: submit 驗證失敗前不消耗權杖（可重試） ─────────────────────
-            tok_g3 = await setup_wizard.issue_setup_token(db, contractor)
+            tok_g3 = await setup_wizard.issue_setup_token(db, g_contractor)
             pre_check = await validate_token(db, tok_g3.token)
             check("G3a 驗證失敗前：validate_token 確認有效", pre_check is not None)
             # Simulate: pre-flight check raises (e.g. empty owner_name) BEFORE consume_token
@@ -210,7 +215,7 @@ async def main():
 
             # ── G4: conflict-check 無撞期 ─────────────────────────────────────
             from app.routers.setup_wizard import conflict_check, ConflictCheckRequest, TradeWindow
-            tok_g45 = await setup_wizard.issue_setup_token(db, contractor)
+            tok_g45 = await setup_wizard.issue_setup_token(db, g_contractor)
             body_noconflict = ConflictCheckRequest(trades=[
                 TradeWindow(crew_name="水電班", category="水電",
                             date_start=date.today(), date_end=date.today() + timedelta(days=3)),
@@ -236,7 +241,7 @@ async def main():
                   detail=f"overlaps={len(result_g5['conflicts'])}")
 
             # ── G6: conflict_overridden=True 落庫可查 ─────────────────────────
-            tok_g6 = await setup_wizard.issue_setup_token(db, contractor)
+            tok_g6 = await setup_wizard.issue_setup_token(db, g_contractor)
             # Build a project with conflict_overridden via submit
             from app.routers.setup_wizard import submit_wizard, SubmitRequest
             from fastapi import Request
@@ -262,7 +267,7 @@ async def main():
                       detail=f"assignments={len(assignments)}")
 
             # ── G7: 同一權杖雙 consume_token → 條件更新只有一個贏 ──────────────
-            tok_g7 = await setup_wizard.issue_setup_token(db, contractor)
+            tok_g7 = await setup_wizard.issue_setup_token(db, g_contractor)
 
             async def _try_consume(tok_id):
                 async with AsyncSessionLocal() as s:

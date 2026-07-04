@@ -79,6 +79,25 @@ async def validate_token(db: AsyncSession, token_str: str) -> SetupToken | None:
     return result.scalar_one_or_none()
 
 
+async def validate_token_allow_used(db: AsyncSession, token_str: str) -> SetupToken | None:
+    """Like validate_token but PERMITS an already-used token (still blocks expired/voided).
+
+    Submit-only. A network-timeout retry re-sends the same (now-used) token;
+    consume_token's conditional UPDATE then returns 'not claimed' and the submit
+    handler replays the existing project instead of 401-ing the contractor into
+    re-opening a duplicate case. Non-submit endpoints keep the strict validate_token.
+    """
+    now = datetime.now(timezone.utc)
+    result = await db.execute(
+        select(SetupToken).where(
+            SetupToken.token == token_str,
+            SetupToken.expires_at > now,
+            SetupToken.voided_at.is_(None),
+        )
+    )
+    return result.scalar_one_or_none()
+
+
 async def consume_token(db: AsyncSession, token: SetupToken) -> bool:
     """Mark the token as used via a conditional UPDATE (idempotent).
 

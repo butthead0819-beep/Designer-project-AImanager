@@ -30,7 +30,7 @@ from app.models.setup_token import SetupToken
 from app.models.staff import StaffRole
 from app.services import owner_binding
 from app.services.crew_handler import create_crew_with_code
-from app.services.setup_wizard import consume_token, validate_token
+from app.services.setup_wizard import consume_token, validate_token, validate_token_allow_used
 
 router = APIRouter(prefix="/setup", tags=["setup-wizard"])
 
@@ -48,6 +48,20 @@ async def _get_token(
     if not x_setup_token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=_INVALID_TOKEN_MSG)
     token = await validate_token(db, x_setup_token)
+    if token is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=_INVALID_TOKEN_MSG)
+    return token
+
+
+async def _get_token_for_submit(
+    x_setup_token: str | None = Header(default=None),
+    db: AsyncSession = Depends(get_db),
+) -> SetupToken:
+    """Submit permits an already-used token so a timeout-retry replays the existing
+    project (see validate_token_allow_used). Still blocks missing/expired/voided."""
+    if not x_setup_token:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=_INVALID_TOKEN_MSG)
+    token = await validate_token_allow_used(db, x_setup_token)
     if token is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, detail=_INVALID_TOKEN_MSG)
     return token
@@ -172,7 +186,7 @@ async def create_crew(
 @router.post("/submit")
 async def submit_wizard(
     body: SubmitRequest,
-    token: SetupToken = Depends(_get_token),
+    token: SetupToken = Depends(_get_token_for_submit),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
     """Atomically build Client→Project→Milestones→ProjectStaff→CrewAssignment+owner code.

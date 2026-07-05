@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Design Trust — Line 訊息流程</title>
+<style>
+  :root{
+    --client:#2563eb; --client-bg:#eff6ff;
+    --designer:#7c3aed; --designer-bg:#f5f3ff;
+    --contractor:#059669; --contractor-bg:#ecfdf5;
+    --crew:#ea580c; --crew-bg:#fff7ed;
+    --system:#475569; --system-bg:#f1f5f9;
+    --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",system-ui,sans-serif;
+    line-height:1.65;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:920px;margin:0 auto;padding:32px 20px 64px}
+  header.hero{text-align:center;padding:28px 0 8px}
+  .hero h1{font-size:30px;margin:0 0 6px;letter-spacing:-.5px}
+  .hero p{color:var(--muted);margin:0;font-size:16px}
+  .tag{display:inline-block;font-size:12px;color:var(--muted);border:1px solid var(--line);
+    border-radius:999px;padding:3px 12px;margin-bottom:14px;background:#fff}
+  h2{font-size:20px;margin:40px 0 14px;padding-bottom:8px;border-bottom:2px solid var(--line)}
+  .lead{color:var(--muted);margin:-6px 0 18px;font-size:15px}
+
+  /* collapsible sections (native <details>, no JS) */
+  details.sec{margin-top:28px;border-bottom:2px solid var(--line)}
+  details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
+    font-size:20px;font-weight:700;color:var(--ink);min-height:44px;padding:6px 0 8px;user-select:none}
+  details.sec>summary:focus-visible{outline:2px solid var(--client);outline-offset:3px;border-radius:6px}
+  details.sec>summary::-webkit-details-marker{display:none}
+  details.sec>summary::before{content:"▸";color:var(--muted);font-size:14px;transition:transform .15s ease}
+  details.sec[open]>summary::before{transform:rotate(90deg)}
+  details.sec>summary:hover{color:var(--client)}
+  details.sec>summary .hint{margin-left:auto;font-size:12px;font-weight:500;color:var(--muted)}
+  details.sec[open]>summary .hint{visibility:hidden}
+  details.sec>*:not(summary){animation:reveal .2s ease}
+  @keyframes reveal{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+  details.sec.r-client>summary{border-left:4px solid var(--client);padding-left:12px}
+  details.sec.r-crew>summary{border-left:4px solid var(--crew);padding-left:12px}
+  details.sec.r-contractor>summary{border-left:4px solid var(--contractor);padding-left:12px}
+  details.sec.r-designer>summary{border-left:4px solid var(--designer);padding-left:12px}
+  details.sec.r-case>summary{border-left:4px solid var(--system);padding-left:12px}
+
+  /* role-section innards */
+  .how{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:6px 0 14px}
+  .box{border:1px solid var(--line);border-radius:12px;background:#fff;padding:12px 14px}
+  .box h5{margin:0 0 6px;font-size:13.5px;color:var(--muted);font-weight:700}
+  .box ul{margin:0;padding-left:18px;font-size:14px}
+  .box li{margin:3px 0}
+  .g{color:#b91c1c}
+  .ex{display:inline-block;background:#f1f5f9;border:1px solid var(--line);border-radius:999px;
+    padding:2px 10px;margin:2px 3px 2px 0;font-size:13px;white-space:nowrap}
+
+  /* Line chat simulation */
+  .chat{max-width:330px;margin:16px auto 2px;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 6px 18px rgba(15,23,42,.10)}
+  .chat-h{background:#fafafa;border-bottom:1px solid #eaecef;padding:9px 13px;display:flex;align-items:center;gap:8px}
+  .chat-h .nm{font-weight:700;font-size:13.5px;color:#111}
+  .chat-h .st{margin-left:auto;font-size:11px;color:#9aa4b2}
+  .chat-b{background:#8aabd4;padding:12px 10px;display:flex;flex-direction:column;gap:9px;font-size:13px}
+  .m{display:flex;gap:6px;max-width:90%}
+  .m.in{align-self:flex-start}
+  .m.out{align-self:flex-end}
+  .m .av{width:26px;height:26px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;font-size:14px;flex:0 0 auto}
+  .m .col{display:flex;flex-direction:column;min-width:0}
+  .m .who{font-size:10.5px;color:#eef3f9;margin:0 0 2px 2px}
+  .bub{padding:7px 10px;border-radius:13px;line-height:1.5;word-break:break-word}
+  .m.in .bub{background:#fff;color:#15181c;border-top-left-radius:4px}
+  .m.out .bub{background:#06C755;color:#fff;border-top-right-radius:4px}
+  .bub.bot{background:#fff;color:#15181c;border:1px solid #e7ebf0}
+  .ph{display:block;width:116px;height:70px;border-radius:9px;background:linear-gradient(135deg,#b8c3d2,#8b97a8);margin-bottom:5px;position:relative}
+  .ph::after{content:"📷";position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:22px}
+  .read{font-size:9.5px;color:#eef3f9;align-self:flex-end;margin:-4px 3px 0 0}
+  .card-v{min-width:172px}
+  .card-v .t{font-weight:700;font-size:12.5px}
+  .card-v .s{font-size:11.5px;color:#64748b}
+  .card-v .bs{display:flex;gap:6px;margin-top:8px}
+  .card-v .bn{flex:1;text-align:center;padding:6px 0;border-radius:8px;font-weight:700;font-size:12px}
+  .card-v .bn.y{background:#ecfdf5;color:#059669;border:1px solid #a7f3d0}
+  .card-v .bn.n{background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}
+  .chat-cap{text-align:center;font-size:12px;color:var(--muted);margin:4px 0 0}
+
+  /* role cards */
+  .roles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+  .role{border:1px solid var(--line);border-radius:14px;background:#fff;padding:14px 16px;border-top:4px solid}
+  .role .ic{font-size:22px}
+  .role h3{margin:6px 0 2px;font-size:16px}
+  .role small{color:var(--muted)}
+  .role.client{border-top-color:var(--client)} .role.designer{border-top-color:var(--designer)}
+  .role.contractor{border-top-color:var(--contractor)} .role.crew{border-top-color:var(--crew)}
+  .role.system{border-top-color:var(--system)}
+
+  /* add-friend / QR */
+  .addbot{margin:20px 0 4px;border:1px solid #bbf7d0;background:#f0fdf4;border-radius:14px;
+    padding:18px;display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+  .addbot img{width:132px;height:132px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:6px;flex:0 0 auto}
+  .addbot .tx{flex:1 1 220px;min-width:200px}
+  .addbot b{color:#047857}
+  .addbot p{margin:4px 0 0;font-size:14px;color:#065f46}
+  .addbot .btn{display:inline-block;margin-top:10px;background:#06C755;color:#fff;font-weight:700;
+    font-size:14px;padding:8px 18px;border-radius:999px;text-decoration:none}
+  .addbot .btn:hover{opacity:.9}
+
+  /* guardrail callout */
+  .guard{margin:20px 0;border:1px solid #fecaca;background:#fef2f2;border-radius:14px;padding:16px 18px;display:flex;gap:14px;align-items:flex-start}
+  .guard .ic{font-size:26px;line-height:1}
+  .guard b{color:#b91c1c}
+  .guard p{margin:4px 0 0;color:#7f1d1d;font-size:14.5px}
+
+  /* policy diamond diagram */
+  .policy-svg{display:block;width:100%;max-width:660px;height:auto;margin:6px auto 2px}
+  .policy-svg .lb{font-size:13px;font-weight:700;paint-order:stroke;stroke:#f8fafc;stroke-width:4px;stroke-linejoin:round}
+  .policy-svg .lb-s{font-size:11px;font-weight:600;paint-order:stroke;stroke:#f8fafc;stroke-width:4px;stroke-linejoin:round}
+  .policy-svg .nd{font-size:15px;font-weight:700}
+
+  /* matrix */
+  .matrix{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:14px;overflow:hidden;font-size:14.5px}
+  .matrix th,.matrix td{padding:11px 13px;text-align:left;border-bottom:1px solid var(--line)}
+  .matrix thead th{background:#f8fafc;color:var(--muted);font-weight:600;font-size:13px}
+  .matrix tr:last-child td{border-bottom:none}
+  .pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+  .p-client{background:var(--client-bg);color:var(--client)} .p-designer{background:var(--designer-bg);color:var(--designer)}
+  .p-contractor{background:var(--contractor-bg);color:var(--contractor)} .p-crew{background:var(--crew-bg);color:var(--crew)}
+  .p-system{background:var(--system-bg);color:var(--system)}
+  .arrow{color:var(--muted);padding:0 4px}
+  .blocked td{background:#fef2f2}
+  .no{color:#b91c1c;font-weight:700}
+
+  /* case walkthrough */
+  .case-step{border:1px solid var(--line);background:#fff;border-radius:14px;padding:16px 18px 8px;margin:0 0 14px}
+  .case-step h4{margin:0 0 4px;font-size:15.5px;display:flex;align-items:center;gap:8px}
+  .case-step .n{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;
+    border-radius:50%;background:var(--ink);color:#fff;font-size:12.5px;font-weight:700;flex:0 0 auto}
+  .case-step p.d{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
+  .verified{display:inline-block;background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;
+    border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600}
+  footer{margin-top:40px;text-align:center;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line);padding-top:18px}
+  code{background:#f1f5f9;padding:1px 6px;border-radius:5px;font-size:12.5px}
+  @media (max-width:640px){
+    .roles{grid-template-columns:repeat(2,1fr)}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <div class="tag">Design Trust · Line 訊息流程</div>
+    <h1>訊息會怎麼傳遞給每個角色</h1>
+    <p>所有 Line 訊息都經過系統的「訊息調度器」統一控管 — 點開你的身分，看你能做什麼、會收到什麼。</p>
+  </header>
+
+  <h2>四個角色 ＋ 系統</h2>
+  <p class="lead">每個人在 Line 上的身分固定為其中一種，決定了能傳與會收到的訊息。</p>
+  <div class="roles">
+    <div class="role client"><div class="ic">🏠</div><h3>業主</h3><small>client · 案場屋主</small></div>
+    <div class="role designer"><div class="ic">✏️</div><h3>設計師</h3><small>designer</small></div>
+    <div class="role contractor"><div class="ic">🧰</div><h3>統包</h3><small>contractor · 工程統籌</small></div>
+    <div class="role crew"><div class="ic">👷</div><h3>工班</h3><small>crew · 現場施工</small></div>
+    <div class="role system"><div class="ic">🤖</div><h3>系統</h3><small>自動通知 / 提醒</small></div>
+  </div>
+
+  <div class="addbot">
+    <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAXIAAAFyAQAAAADAX2ykAAACs0lEQVR4nO1b3Y3yMBCcXSLxmEhXwJUSOriSTnRGSqGD+BEpyKdd2wHySYnRp+NisvPgBHuELA/r/bEhj2fQ8VN0wPjz4IXxKYw/D14Yn8L48+CF8SmMPw9eGJ/C+FtYH4qoQNRciQ6QxlWgg0tjhxfOJx/8BHeLfHgBWn30O2kH+BN2Enftxr5EOa1t/mz8rPVx0UKJGoC++ysB9SX1UTXl54KNv6r18f5cBftNRvy381kCLzIesXl+9+k9ukbs16nStj7v5H+BWl8HhI+t+d934HcaIjcA2rNGzXsfA2aJpAWvnU82OJ+6SX6l7c3P+u7zIlpeU1P7Vc+fjZ+T/x6cCO2I0J734n9jfoQgsmbCd/x8sPHXYb8X8t3XMOZB0ueu5OE+xCerTb9iPmz834ivBKGWIQGzxldAPYyjEmlZfaPA3yeigqLlSQVVkUMQLeghA/pq9aty9YXIqE2tpqvS7iQ/ekihrD5ZJr8NRiyNRFptHw8ZEDG+rXT+2eDt7s8ItQwtciRzRquVDrPfsvX10euKyKrlWLVC6jP/W7S+gsmBQquu1/zv+/BrTXNjkqSIVQ0pfPzBfDLAOaQN83Gf4d6lRhJEI+bEIfCy+LlcfX2UMfnfmB8hZErmf0vXFyE1SqWrW6UDAamSZflvmfreEDolK9LtOpqz1Sff5f4kNGo+UgV/lOPgUO5I7nit888Hb4xfhUerEbP7kPNfD2r7RlRF2JpfOR82/q/en4S8qenq1We92BGvY/3X9+eCs5kBxn92feohZb0Y/a/bp0jL1nMevHI+fZ/38RD4KDd1Or2T5e18v1B9q/jUa1ZO7l81CHsxyU073x2qwXdNb/Zb/Pkv4oas/095PPWtrX5VqL5k/+8uSi82/ix4fvgfGH8evDA+hfHnwQvjUxh/HqWvzw+cawJ2aORaCAAAAABJRU5ErkJggg==" alt="DogWeRoam Line 加好友 QR code">
+    <div class="tx">
+      <b>第一步：加入 Design Trust 機器人好友</b>
+      <p>用 Line 掃描 QR code，或搜尋 ID <code>@105wcpax</code>（DogWeRoam）。<br>
+      加入後依你的身分輸入綁定碼，就會開始收到專屬通知。</p>
+      <a class="btn" href="https://line.me/R/ti/p/%40105wcpax">📱 手機點我直接加好友</a>
+    </div>
+  </div>
+
+  <div class="guard">
+    <div class="ic">🛡️</div>
+    <div>
+      <b>資訊護欄：工班不會直接傳訊息給業主</b>
+      <p>現場工班與業主之間隔著統包與設計師。工班的回報一律先經統包審查，通過後才由系統通知業主。任何「工班 → 業主」的直接訊息都會被系統擋下。</p>
+    </div>
+  </div>
+
+  <!-- ================= 依身分說明 ================= -->
+
+  <details class="sec r-client">
+  <summary>🏠 我是業主<span class="hint">點開查看</span></summary>
+  <div class="how">
+    <div class="box"><h5>怎麼開始</h5><ul>
+      <li>向設計公司索取您案場的<b>綁定碼</b></li>
+      <li>加入本機器人好友 → 輸入綁定碼即完成</li>
+      <li>有第二個案場？再輸入那個案場的碼即可加入同一帳號</li></ul></div>
+    <div class="box"><h5>你可以隨時問</h5>
+      <span class="ex">進度到哪了？</span><span class="ex">這批磁磚是什麼？</span>
+      <span class="ex">目前費用多少？</span><span class="ex">大概什麼時候完工？</span>
+      <span class="ex">最新現場照片</span>
+      <ul style="margin-top:8px"><li>對設計有疑問：<b>傳照片＋文字</b>，系統會轉給設計師</li></ul></div>
+    <div class="box"><h5>你會自動收到</h5><ul>
+      <li>里程碑完成通知（統包驗收通過後）</li>
+      <li>變更單通知、設計師的回覆</li>
+      <li>所有訊息皆為公司統一語氣：實際・專業・誠信</li></ul></div>
+    <div class="box"><h5>結案 / 解除綁定</h5><ul>
+      <li>輸入「<b>解除綁定</b>」→ 回覆「<b>確定解除</b>」才會解除（其他文字＝取消）</li>
+      <li>案場完工後會收到結案感謝；保固期間仍可隨時傳訊</li></ul></div>
+  </div>
+  <div class="chat">
+    <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">Line</span></div>
+    <div class="chat-b">
+      <div class="m out"><div class="col"><span class="bub">WXK3P8</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">綁定成功！歡迎您，林先生。<br><br>您可以隨時問我：<br>• 進度 →「進度到哪了？」<br>• 材料 →「這批磁磚是什麼？」<br>• 照片 →「最新現場照片」<br><br>有問題也可直接傳照片＋文字，我會轉達設計師。</span></div></div>
+      <div class="m out"><div class="col"><span class="bub"><span class="ph"></span>想問這面牆的收邊正常嗎？</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">📷 已收到並記錄您的問題，已通知設計師。有回覆會立刻通知您 ✅</span></div></div>
+    </div>
+    <div class="chat-cap">業主的 Line ── 輸碼綁定、隨時提問</div>
+  </div>
+  </details>
+
+  <details class="sec r-crew">
+  <summary>👷 我是工班<span class="hint">點開查看</span></summary>
+  <div class="how">
+    <div class="box"><h5>怎麼開始</h5><ul>
+      <li>向統包索取<b>綁定碼</b>（例如 <code>ABC123</code>）</li>
+      <li>加入本機器人好友 → 輸入綁定碼即完成</li></ul></div>
+    <div class="box"><h5>你可以做</h5>
+      <span class="ex">（直接傳現場照片）＝回報進度</span>
+      <span class="ex">今天去哪</span><span class="ex">明天去哪</span>
+      <ul style="margin-top:8px"><li>同日有多個案場時，系統會請你點選是哪一案</li>
+      <li>回報後系統會問「<b>還要幾天</b>」——用平常的說法回就行，分好幾句傳也可以，系統會自動整理</li>
+      <li>兩個案都在等你回天數時，系統會<b>一案一案問</b>：先回完一案（訊息會標明是哪一案），系統自動接著問下一案，不會弄混</li></ul></div>
+    <div class="box"><h5>你會自動收到</h5><ul>
+      <li>回報結果：通過 ✅ 或退回 🔄（附退回原因）</li>
+      <li>缺失指派、每日隔天派工提醒</li></ul></div>
+    <div class="box"><h5>注意</h5><ul>
+      <li class="g">不能直接聯繫業主——回報一律經統包審查</li></ul></div>
+  </div>
+  <div class="chat">
+    <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">Line</span></div>
+    <div class="chat-b">
+      <div class="m out"><div class="col"><span class="bub"><span class="ph"></span>水電配管完成</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">已收到，送統包驗證中 ✅<br>還要幾天完成？用平常的說法回覆就行。</span></div></div>
+      <div class="m out"><div class="col"><span class="bub">埋管1天</span></div></div>
+      <div class="m out"><div class="col"><span class="bub">拉電1天</span></div></div>
+      <div class="m out"><div class="col"><span class="bub">預計還要3天</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">收到，還要 5 天，我更新進度了 👍</span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">您回報的「水電修繕」已通過 ✅，謝謝！</span></div></div>
+    </div>
+    <div class="chat-cap">工班的 Line ── 拍照回報後回答「還要幾天」；分好幾句傳，系統會自動整理</div>
+  </div>
+  </details>
+
+  <details class="sec r-contractor">
+  <summary>🧰 我是統包<span class="hint">點開查看</span></summary>
+  <div class="how">
+    <div class="box"><h5>怎麼開始</h5><ul>
+      <li>帳號由公司後台建立並綁定您的 Line；<b>案場也由公司建立、指派設計師與統包後</b>，就進到您的管理範圍</li></ul></div>
+    <div class="box"><h5>你可以做</h5>
+      <span class="ex">新增工班 王師傅 水電</span>
+      <ul style="margin-top:8px">
+      <li>審查工班回報：點 Flex 按鈕「<b>通過</b>／<b>通過並完成</b>／<b>退回</b>＋原因」</li>
+      <li>回報湧入多件時<b>排隊審查</b>：一次只送一件，其餘先通知「已排入待審第 N 件」；審完自動送上下一件，不會洗版漏審</li>
+      <li>連退多件也不會混：退回原因<b>一筆一筆補</b>，系統會標明現在補的是哪一案，補完自動接著問下一筆</li>
+      <li>也可在後台「驗證佇列」頁批次處理</li></ul></div>
+    <div class="box"><h5>你會自動收到</h5><ul>
+      <li><b>您負責案場</b>的工班回報待驗證通知</li>
+      <li>設計師轉來的業主工程問題（直接回覆文字，就會傳回業主）</li>
+      <li>每日 08:00 提醒：逾期里程碑、工班撞期、隔天派工</li></ul></div>
+    <div class="box"><h5>注意</h5><ul>
+      <li>通過後系統才會通知業主——業主看到的永遠是驗證過的進度</li>
+      <li>與設計師的協調直接聯繫即可（不經機器人）</li></ul></div>
+  </div>
+  <div class="chat">
+    <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">Line</span></div>
+    <div class="chat-b">
+      <div class="m out"><div class="col"><span class="bub">新增工班 模擬水電班 水電</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">已建立工班「模擬水電班」(水電)。<br>綁定碼：<b>ABC123</b><br>請工班加機器人後輸入此碼完成綁定。</span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot"><span class="card-v"><span class="t">工班回報・待驗證</span><br><span class="s">水電修繕・模擬案場</span>
+          <span class="bs"><span class="bn y">通過</span><span class="bn n">退回</span></span></span></span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">📥 模擬泥作班 回報【模擬案場二】已排入待審第 2 件。<br>完成目前這件的審查後，我會自動送上下一件。</span></div></div>
+      <div class="m out"><div class="col"><span class="bub">通過並完成 ✅</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">已通過並標記完成：【模擬案場】水電修繕。業主已收到通知。<br><br>📬 下一件待審（還有 1 件）：<br><span class="card-v"><span class="t">工班回報・待驗證</span><br><span class="s">泥作・模擬案場二</span>
+          <span class="bs"><span class="bn y">通過</span><span class="bn n">退回</span></span></span></span></div></div>
+    </div>
+    <div class="chat-cap">統包的 Line ── 新增工班、排隊審查（一次一件，審完自動送下一件）</div>
+  </div>
+  </details>
+
+  <details class="sec r-designer">
+  <summary>✏️ 我是設計師<span class="hint">點開查看</span></summary>
+  <div class="how">
+    <div class="box"><h5>怎麼開始</h5><ul>
+      <li>帳號由公司後台建立並綁定您的 Line</li></ul></div>
+    <div class="box"><h5>你可以做</h5><ul>
+      <li>收到業主提問（照片＋文字）後，<b>直接回覆訊息</b>即可</li>
+      <li>工程／時程類問題按提問卡上的「<b>轉統包</b>」，問題連回覆責任一起轉給該案統包</li>
+      <li>系統會把您的回覆整理成公司語氣後轉達業主</li></ul></div>
+    <div class="box"><h5>你會自動收到</h5><ul>
+      <li><b>您負責案場</b>的業主提問、工班回報通知（進度通知為唯讀，審查由統包負責）</li>
+      <li>每日 08:00 提醒：逾期里程碑、工班撞期</li></ul></div>
+    <div class="box"><h5>注意</h5><ul>
+      <li>多題提問會<b>排隊，一次一題</b>：新題進來只通知「已排入第 N 順位」；您打的回覆永遠對應目前這題（回覆確認會標明案名），答完自動送上下一題——管再多案也不會答錯案</li>
+      <li>與統包的協調直接聯繫即可（不經機器人）</li></ul></div>
+  </div>
+  <div class="chat">
+    <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">Line</span></div>
+    <div class="chat-b">
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot"><span class="ph"></span>🏠 模擬案場 業主提問：<br>插座位置好像不對，會被櫃子擋到<br><br>直接回覆本訊息即回答業主；若屬工程／時程問題，可按「轉統包」。</span></div></div>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">📥 收到【模擬案場二】業主新提問，已排入第 2 順位。<br>回覆完目前這題後，我會自動送上下一題。</span></div></div>
+      <div class="m out"><div class="col"><span class="bub">圖面上插座在櫃側 15cm 處，會請統包現場確認並調整</span></div></div>
+      <span class="read">已讀</span>
+      <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+        <span class="bub bot">✅ 已回覆【模擬案場】業主。<br><br>📬 下一題（還有 1 題待回覆）：<br>🏠 模擬案場二 業主提問：<br>廚房想加一組吊櫃，可以嗎？</span></div></div>
+    </div>
+    <div class="chat-cap">設計師的 Line ── 排隊一次一題，回覆永遠對應目前這題</div>
+  </div>
+  </details>
+
+  <!-- ================= 誰能傳給誰 ================= -->
+
+  <details class="sec">
+  <summary>誰能傳給誰（訊息政策）<span class="hint">點開查看</span></summary>
+  <p class="lead">所有訊息都經過中間的機器人轉送——實線＝允許的方向，紅色虛線＝被擋下，灰色虛線＝不經機器人。</p>
+
+  <svg class="policy-svg" viewBox="0 0 640 600" role="img" aria-label="訊息政策菱形圖：四角色與中間的機器人">
+    <defs>
+      <marker id="ah-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+      <marker id="ah-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#7c3aed"/></marker>
+      <marker id="ah-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ea580c"/></marker>
+      <marker id="ah-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker>
+      <marker id="ah-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+      <marker id="ah-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#94a3b8"/></marker>
+    </defs>
+
+    <!-- diamond guide -->
+    <path d="M320 82 L543 265 L320 448 L97 265 Z" fill="none" stroke="#e2e8f0" stroke-width="1.5" stroke-dasharray="3 5"/>
+
+    <!-- ===== flows through the bot ===== -->
+    <!-- 業主 → bot（提問） -->
+    <line x1="310" y1="92" x2="310" y2="222" stroke="#2563eb" stroke-width="2.5" marker-end="url(#ah-blue)"/>
+    <!-- bot → 設計師（轉交提問） -->
+    <line x1="366" y1="257" x2="496" y2="257" stroke="#2563eb" stroke-width="2.5" marker-end="url(#ah-blue)"/>
+    <text x="278" y="150" class="lb" fill="#2563eb" text-anchor="end">提問</text>
+    <text x="430" y="248" class="lb" fill="#2563eb" text-anchor="middle">轉交設計師</text>
+
+    <!-- 設計師 → bot（回覆） -->
+    <line x1="496" y1="273" x2="366" y2="273" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#ah-purple)"/>
+    <!-- bot → 業主（回覆＋通知，公司語氣） -->
+    <line x1="330" y1="222" x2="330" y2="92" stroke="#7c3aed" stroke-width="2.5" marker-end="url(#ah-purple)"/>
+    <text x="430" y="292" class="lb" fill="#7c3aed" text-anchor="middle">回覆</text>
+    <text x="342" y="150" class="lb" fill="#7c3aed">回覆・通知</text>
+    <text x="342" y="166" class="lb-s" fill="#7c3aed">統一公司語氣</text>
+
+    <!-- 工班 → bot（回報）→ 統包 -->
+    <line x1="310" y1="438" x2="310" y2="308" stroke="#ea580c" stroke-width="2.5" marker-end="url(#ah-orange)"/>
+    <line x1="274" y1="257" x2="144" y2="257" stroke="#ea580c" stroke-width="2.5" marker-end="url(#ah-orange)"/>
+    <text x="278" y="390" class="lb" fill="#ea580c" text-anchor="end">回報照片</text>
+    <text x="209" y="248" class="lb" fill="#ea580c" text-anchor="middle">送審查</text>
+
+    <!-- 統包 → bot（派工/退回）→ 工班 -->
+    <line x1="144" y1="273" x2="274" y2="273" stroke="#059669" stroke-width="2.5" marker-end="url(#ah-green)"/>
+    <line x1="330" y1="308" x2="330" y2="438" stroke="#059669" stroke-width="2.5" marker-end="url(#ah-green)"/>
+    <text x="209" y="292" class="lb" fill="#059669" text-anchor="middle">審查</text>
+    <text x="342" y="390" class="lb" fill="#059669">派工・退回・缺失</text>
+
+    <!-- 封鎖：工班 ⇏ 業主 -->
+    <path d="M 262 440 Q 120 265 262 90" fill="none" stroke="#dc2626" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#ah-red)"/>
+    <circle cx="202" cy="335" r="13" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+    <text x="202" y="340" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">✕</text>
+    <text x="138" y="358" class="lb" fill="#dc2626" text-anchor="middle">禁止直接聯繫</text>
+
+    <!-- 線下：設計師 ↔ 統包（不經 bot） -->
+    <path d="M 540 300 Q 320 720 100 300" fill="none" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 6" marker-start="url(#ah-gray)" marker-end="url(#ah-gray)"/>
+    <text x="320" y="548" class="lb" fill="#64748b" text-anchor="middle">內部協調・不經機器人（直接聯繫）</text>
+
+    <!-- ===== nodes ===== -->
+    <g><rect x="265" y="38" width="110" height="48" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+      <text x="320" y="59" text-anchor="middle" font-size="14">🏠</text>
+      <text x="320" y="77" text-anchor="middle" class="nd" fill="#1e40af">業主</text></g>
+    <g><rect x="490" y="241" width="110" height="48" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="2"/>
+      <text x="545" y="262" text-anchor="middle" font-size="14">✏️</text>
+      <text x="545" y="280" text-anchor="middle" class="nd" fill="#5b21b6">設計師</text></g>
+    <g><rect x="265" y="444" width="110" height="48" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="320" y="465" text-anchor="middle" font-size="14">👷</text>
+      <text x="320" y="483" text-anchor="middle" class="nd" fill="#9a3412">工班</text></g>
+    <g><rect x="40" y="241" width="110" height="48" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+      <text x="95" y="262" text-anchor="middle" font-size="14">🧰</text>
+      <text x="95" y="280" text-anchor="middle" class="nd" fill="#065f46">統包</text></g>
+
+    <!-- bot 居中 -->
+    <circle cx="320" cy="265" r="40" fill="#ffffff" stroke="#475569" stroke-width="2.5"/>
+    <text x="320" y="262" text-anchor="middle" font-size="22">🤖</text>
+    <text x="320" y="284" text-anchor="middle" class="lb-s" fill="#475569">Design Trust</text>
+    <text x="320" y="586" text-anchor="middle" class="lb-s" fill="#94a3b8">🔔 系統每日 08:00 亦自動發提醒給統包／設計師／工班</text>
+  </svg>
+
+  <p class="lead" style="margin-top:14px">細節對照表——未列出的組合一律封鎖（預設拒絕）。</p>
+  <table class="matrix">
+    <thead><tr><th>從</th><th></th><th>到</th><th>訊息內容</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill p-crew">工班</span></td><td class="arrow">→</td><td><span class="pill p-contractor">統包</span></td><td>進度回報（照片）</td></tr>
+      <tr><td><span class="pill p-contractor">統包</span></td><td class="arrow">→</td><td><span class="pill p-crew">工班</span></td><td>派工、退回原因、缺失通知</td></tr>
+      <tr><td><span class="pill p-client">業主</span></td><td class="arrow">→</td><td><span class="pill p-designer">設計師</span></td><td>提問（照片＋文字）</td></tr>
+      <tr><td><span class="pill p-designer">設計師</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td>回覆提問</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-contractor">統包</span> <span class="pill p-designer">設計師</span></td><td>每日提醒、工班撞期通知</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-crew">工班</span></td><td>隔天派工提醒、缺失指派</td></tr>
+      <tr><td><span class="pill p-system">系統</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td>里程碑完成通知、變更單通知、結案感謝</td></tr>
+      <tr class="blocked"><td><span class="pill p-crew">工班</span></td><td class="arrow">→</td><td><span class="pill p-client">業主</span></td><td><span class="no">✕ 封鎖</span> — 工班不能直接聯繫業主</td></tr>
+      <tr class="blocked"><td><span class="pill p-designer">設計師</span></td><td class="arrow">→</td><td><span class="pill p-contractor">統包</span></td><td><span class="no">✕ 不經機器人</span> — 內部協調直接聯繫</td></tr>
+    </tbody>
+  </table>
+  </details>
+
+  <!-- ================= 案例演練 ================= -->
+
+  <details class="sec r-case">
+  <summary>案例演練：從綁定到完工結案<span class="hint">點開查看</span></summary>
+  <p class="lead">以下是一個完整案場的訊息流實錄——由系統模擬演練驗證（含護欄、退回、解除綁定等 29 項檢查全數通過）。<span class="verified">✓ 模擬實測</span></p>
+
+  <div class="case-step">
+    <h4><span class="n">1</span>統包建立工班 → 工班綁定</h4>
+    <p class="d">統包輸入「新增工班 模擬水電班 水電」取得綁定碼；工班輸入碼後綁定成功，並收到使用說明。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">工班的 Line</span></div>
+      <div class="chat-b">
+        <div class="m out"><div class="col"><span class="bub">ABC123</span></div></div>
+        <span class="read">已讀</span>
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">綁定成功，模擬水電班！<br><br>• 回報進度：直接傳現場照片即可<br>• 查派工：輸入「今天去哪」或「明天去哪」<br>• 照片送出後，統包驗證完成會通知您</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">2</span>業主綁定案場</h4>
+    <p class="d">業主輸入案場綁定碼，綁定成功並收到「能問什麼」的說明（見上方「我是業主」）。</p>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">3</span>工班回報 → 統包審查 → 業主收到通知</h4>
+    <p class="d">工班傳照片回報；統包收到待驗證卡點「通過」——這時業主才收到進度通知，工班也收到通過回饋。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">業主的 Line</span></div>
+      <div class="chat-b">
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">您的案場「模擬案場」水電修繕 有新進度了，附現場照片 1 張。</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">4</span>業主反應問題 → 設計師回答</h4>
+    <p class="d">業主傳照片＋「插座位置好像不對，會被櫃子擋到」；bot 立即回覆已記錄並通知設計師；設計師直接回覆，系統轉達業主。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">業主的 Line</span></div>
+      <div class="chat-b">
+        <div class="m out"><div class="col"><span class="bub"><span class="ph"></span>插座位置好像不對，會被櫃子擋到</span></div></div>
+        <span class="read">已讀</span>
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">✅ 已將您的問題轉給設計師，有回覆會立刻通知您。</span></div></div>
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">💬 設計師回覆您的提問「插座位置好像不對，會被櫃子擋到」：<br>圖面上插座在櫃側 15cm 處，會請統包現場確認並調整</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">5</span>統包要求工班修復</h4>
+    <p class="d">設計師與統包線下確認後，統包透過系統指派修復；工班收到明確指示。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">工班的 Line</span></div>
+      <div class="chat-b">
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">插座位置需調整：移到櫃側 15cm，請今天處理後回報</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">6</span>修復回報 → 通過並完成 → 完工</h4>
+    <p class="d">工班修復後再回報，統包點「通過並標記完成」；里程碑完成，業主收到完成通知。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">業主的 Line</span></div>
+      <div class="chat-b">
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">您的案場「模擬案場」水電修繕 完成了，附現場照片 1 張。</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="case-step">
+    <h4><span class="n">7</span>結案：感謝與解除綁定</h4>
+    <p class="d">案場完工且業主名下無其他進行中案場時，系統發出結案感謝；業主可自行決定是否解除綁定（保固期間仍可傳訊）。</p>
+    <div class="chat">
+      <div class="chat-h"><span class="av">🤖</span><span class="nm">Design Trust</span><span class="st">業主的 Line</span></div>
+      <div class="chat-b">
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">感謝您對「模擬案場」的信任與支持，案場已圓滿完成 🎉<br><br>若日後有任何保固問題，歡迎隨時透過此帳號聯繫我們。<br>如不再需要接收通知，可回覆「解除綁定」停止。</span></div></div>
+        <div class="m out"><div class="col"><span class="bub">解除綁定</span></div></div>
+        <span class="read">已讀</span>
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">確定要解除綁定嗎？解除後將不再收到案場通知（保固期間的問題仍可聯繫設計公司）。<br><br>請回覆「確定解除」確認，或傳送其他訊息取消。</span></div></div>
+        <div class="m out"><div class="col"><span class="bub">確定解除</span></div></div>
+        <span class="read">已讀</span>
+        <div class="m in"><span class="av">🤖</span><div class="col"><span class="who">Design Trust</span>
+          <span class="bub bot">已解除綁定。感謝您的信任！</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <p class="lead" style="margin-top:14px">演練同時驗證的防護：工班→業主直訊被擋、錯誤綁定碼給指引、他人不能搶綁您的案場、退回附原因、重複審查被擋、多案場合併管理、解綁需二次確認。</p>
+  </details>
+
+  <footer>
+    本頁依系統訊息政策（<code>comms_policy</code> 調度器）整理，內容與模擬演練實測一致。<br>
+    Design Trust · 2026
+  </footer>
+
+</div>
+</body>
+</html>
